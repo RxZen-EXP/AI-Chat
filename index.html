@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.0">
+<meta name="app-version" content="1.2.1">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -467,6 +467,9 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         </label>
         <p class="status" id="ttsNote"></p>
         <p class="sec-desc" style="margin-top:10px">Avec OpenAI, Groq ou Google AI, Nova utilise une voix neuronale, plus naturelle. Sans clé, elle utilise la voix du téléphone.</p>
+        <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
+        <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
+        <p class="sec-desc" style="margin-top:8px">OpenAI ou Groq (Whisper) transcrivent bien mieux que Google AI. Google reformule souvent les phrases.</p>
       </section>
 
     </div>
@@ -1654,13 +1657,35 @@ function cleanTranscript(t){
   if(/^\((silence|vide|inaudible|aucun son)\)$/i.test(t)) return '';
   return t;
 }
+function sttServiceId(){ return cfg.sttService || cfg.service; }
+function sttKey(id){ return (cfg.savedKeys && cfg.savedKeys[id]) || (id === cfg.service ? (cfg.key || '') : ''); }
 function providerCanTranscribe(){
-  var svc = svcById(cfg.service);
-  return !!svc && (svc.kind === 'google' || svc.id === 'openai' || svc.id === 'groq');
+  var svc = svcById(sttServiceId());
+  return !!svc && !!sttKey(svc.id) && (svc.kind === 'google' || svc.id === 'openai' || svc.id === 'groq');
+}
+function refreshSttOptions(){
+  var sel = $('sttSelect');
+  if(!sel) return;
+  var html = '<option value="">Service actuel</option>';
+  SERVICES.forEach(function(s){
+    if(!(cfg.savedKeys && cfg.savedKeys[s.id])) return;
+    var best = (s.id === 'openai' || s.id === 'groq') ? ' — meilleur' : '';
+    html += '<option value="' + s.id + '">' + s.label + best + '</option>';
+  });
+  sel.innerHTML = html;
+  sel.value = cfg.sttService || '';
+}
+var sttSel = $('sttSelect');
+if(sttSel){
+  sttSel.addEventListener('change', function(){
+    cfg.sttService = sttSel.value || '';
+    saveCfg();
+    toast(cfg.sttService ? 'Dictée : ' + svcById(cfg.sttService).label : 'Dictée : service actuel');
+  });
 }
 async function transcribeBlob(blob){
-  var svc = svcById(cfg.service);
-  var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
+  var svc = svcById(sttServiceId());
+  var key = sttKey(sttServiceId());
   if(!svc || !key) throw new Error("Choisissez d'abord un service et une clé dans les paramètres.");
   if(svc.kind === 'google'){
     var data = await blobToBase64(blob);
@@ -1969,6 +1994,7 @@ function openPanel(){
   savedNote.textContent = '';
   updateDirty();
   applySpeakToggle();
+  refreshSttOptions();
   panelBody.scrollTop = 0;
 }
 function closePanel(){
