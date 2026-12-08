@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.7">
+<meta name="app-version" content="1.2.8">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -506,7 +506,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
           </div>
           <p class="status" id="sttKeyNote"></p>
         </div>
-        <p class="sec-desc" style="margin-top:8px">Groq (Whisper turbo) est le plus rapide. OpenAI est le plus précis. Google reformule souvent les phrases.</p>
+        <p class="sec-desc" style="margin-top:8px">Google AI utilise maintenant son moteur de transcription dédié (gemini-3.5-transcribe). Groq (Whisper turbo) reste le plus rapide. OpenAI est le plus précis.</p>
         <button class="btn sm" id="ttsTest" style="margin-top:12px">Tester la voix</button>
         <p class="status" id="ttsTestNote"></p>
       </section>
@@ -603,6 +603,28 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 </section>
 
 <div id="toast" role="status"></div>
+
+<input type="file" id="micFile" accept="audio/*" hidden>
+
+<div id="micHelp" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Accès au microphone">
+  <div class="mic-card">
+    <h3>Micro bloqué</h3>
+    <p id="micHelpNote">Nova a besoin du microphone pour dicter vos messages.</p>
+    <ol>
+      <li>Ouvrez les <b>réglages</b> du téléphone.</li>
+      <li>Allez dans <b>Applications</b> → votre appli → <b>Autorisations</b>.</li>
+      <li>Autorisez le <b>Microphone</b>, puis revenez ici.</li>
+    </ol>
+    <div class="mic-actions">
+      <button class="btn" id="micHelpClose">Fermer</button>
+      <button class="btn" id="micFileBtn">Dictaphone</button>
+      <button class="btn primary" id="micRetry">Demander l'accès</button>
+    </div>
+    <p class="mic-alt" id="micHelpAlt">Si le micro reste bloqué : enregistrez avec le dictaphone du téléphone. Nova transcrira le fichier audio.</p>
+    <p class="mic-alt">Sans micro dans l'appli : ouvrez <b>rxzen-exp.github.io/AI-Chat</b> dans Chrome. Le micro y fonctionne.</p>
+    <p class="mic-alt">La dictée Google AI passe par gemini-3.5-transcribe, un vrai moteur de transcription. Groq reste le plus rapide.</p>
+  </div>
+</div>
 
 <script>
 (function(){
@@ -1699,6 +1721,11 @@ function systemSpeak(text, onEnd){
   }catch(e){ if(onEnd) onEnd(); }
 }
 try{ if('speechSynthesis' in window) speechSynthesis.getVoices(); }catch(e){}
+/* Le navigateur suspend la sortie audio quand la page passe en arrière-plan :
+   un appui la relance, sinon la voix reste muette. */
+document.addEventListener('pointerdown', function(){
+  if(audioCtx && audioCtx.state === 'suspended'){ try{ audioCtx.resume(); }catch(e){} }
+}, true);
 var ttsLastFormat = '';
 function pcmToWav(b64, rate, channels){
   var bin = atob(String(b64 || '')), len = bin.length, ch = channels || 1;
@@ -2163,13 +2190,13 @@ function liveTick(){
   if(live.state === 'record'){
     if(r > LIVE_ON * 0.8) live.quietAt = 0;
     else if(!live.quietAt) live.quietAt = now;
-    if((live.quietAt && now - live.quietAt > 620) || now - live.startAt > 15000) liveStopRec();
+    if((live.quietAt && now - live.quietAt > 620 && now - live.startAt > 450) || now - live.startAt > 15000) liveStopRec();
   }
 }
 function liveStartRec(){
   if(!window.MediaRecorder || !live.stream) return;
   var mime = pickAudioMime();
-  var opts = mime ? { mimeType:mime, audioBitsPerSecond:32000 } : { audioBitsPerSecond:32000 };
+  var opts = mime ? { mimeType:mime, audioBitsPerSecond:64000 } : { audioBitsPerSecond:64000 };
   var mr;
   try{ mr = new MediaRecorder(live.stream, opts); }
   catch(e){ live.state = 'listen'; return; }
@@ -2597,18 +2624,31 @@ async function transcribeBlob(blob){
   if(!svc || !key) throw new Error("Choisissez d'abord un service et une clé dans les paramètres.");
   if(svc.kind === 'google'){
     var data = await blobToBase64(blob);
-    var body = { contents:[{ role:'user', parts:[
-      { inline_data:{ mime_type: blob.type || 'audio/webm', data: data } },
-      { text: STT_PROMPT + ' Contexte : ' + sttHint() }
-    ]}], generationConfig:{ maxOutputTokens: 600, temperature: 0, responseMimeType: 'text/plain' } };
-    var r = await req(geminiUrl(svc, cfg.model || 'gemini-2.5-flash', key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(body) }, 20000);
-    if(!r.ok) throw new Error(errMessage(r));
-    var j = r.json || {};
-    var cand = (j.candidates || [])[0] || {};
-    var rawAudioText = (((cand.content || {}).parts) || []).map(function(p){ return p.text || ''; }).join(' ');
-    var resText = cleanTranscript(rawAudioText);
-    if(resText) return resText;
-    throw new Error('Google AI n’a rien transcrit. Utilisez OpenAI ou Groq.');
+    var mime = blob.type || 'audio/webm';
+    // gemini-3.5-transcribe est le moteur dédié à la transcription : il entend
+    // beaucoup mieux qu'un modèle de chat, qui inventait des phrases au hasard.
+    var tries = ['gemini-3.5-transcribe', cfg.model || 'gemini-2.5-flash'];
+    var lastErr = null;
+    for(var gi=0; gi<tries.length; gi++){
+      var isT = tries[gi].indexOf('transcribe') >= 0;
+      var gparts = [{ inline_data:{ mime_type: mime, data: data } }];
+      if(!isT) gparts.push({ text: STT_PROMPT + ' Contexte : ' + sttHint() });
+      var bodyG = { contents:[{ role:'user', parts: gparts }], generationConfig: isT
+        ? { audioTranscriptionConfig:{ languageCodes:['fr-FR'] } }
+        : { maxOutputTokens: 600, temperature: 0, responseMimeType: 'text/plain' } };
+      try{
+        var rG = await req(geminiUrl(svc, tries[gi], key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(bodyG) }, 25000);
+        if(!rG.ok){ lastErr = new Error(errMessage(rG)); continue; }
+        var jG = rG.json || {};
+        var candG = (jG.candidates || [])[0] || {};
+        var txtG = (((candG.content || {}).parts) || []).map(function(p){
+          return p.text || (p.audioTranscription && p.audioTranscription.text) || (p.audio_transcription && p.audio_transcription.text) || '';
+        }).join(' ');
+        var outG = cleanTranscript(txtG);
+        if(outG) return outG;
+      }catch(eG){ lastErr = eG; }
+    }
+    throw lastErr || new Error('Google AI n’a rien transcrit. Utilisez Groq ou OpenAI.');
   }
   // turbo d'abord : même qualité sur de la voix, deux à trois fois plus rapide
   var models = svc.id === 'groq' ? ['whisper-large-v3-turbo', 'whisper-large-v3'] : ['gpt-4o-mini-transcribe', 'whisper-1', 'gpt-transcribe'];
@@ -2673,10 +2713,11 @@ async function startDictation(){
     return;
   }
   try{
-    dict.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    dict.stream = await navigator.mediaDevices.getUserMedia({
+      audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1 }
+    });
     var mime = pickAudioMime();
-    // 32 kbps suffit largement pour la voix et divise l'envoi par quatre
-    var mr = new MediaRecorder(dict.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
+    var mr = new MediaRecorder(dict.stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : { audioBitsPerSecond: 64000 });
     dict.recorder = mr; dict.chunks = [];
     mr.ondataavailable = function(e){ if(e.data && e.data.size) dict.chunks.push(e.data); };
     mr.onstop = async function(){
@@ -3165,27 +3206,5 @@ checkForUpdate();
 
 })();
 </script>
-<input type="file" id="micFile" accept="audio/*" hidden>
-
-<div id="micHelp" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Accès au microphone">
-  <div class="mic-card">
-    <h3>Micro bloqué</h3>
-    <p id="micHelpNote">Nova a besoin du microphone pour dicter vos messages.</p>
-    <ol>
-      <li>Ouvrez les <b>réglages</b> du téléphone.</li>
-      <li>Allez dans <b>Applications</b> → votre appli → <b>Autorisations</b>.</li>
-      <li>Autorisez le <b>Microphone</b>, puis revenez ici.</li>
-    </ol>
-    <div class="mic-actions">
-      <button class="btn" id="micHelpClose">Fermer</button>
-      <button class="btn" id="micFileBtn">Dictaphone</button>
-      <button class="btn primary" id="micRetry">Demander l'accès</button>
-    </div>
-    <p class="mic-alt" id="micHelpAlt">Si le micro reste bloqué : enregistrez avec le dictaphone du téléphone. Nova transcrira le fichier audio.</p>
-    <p class="mic-alt">Sans micro dans l'appli : ouvrez <b>rxzen-exp.github.io/AI-Chat</b> dans Chrome. Le micro y fonctionne.</p>
-    <p class="mic-alt">Pour une dictée fidèle, choisissez OpenAI ou Groq : ce sont de vrais moteurs de transcription. Google AI reformule souvent.</p>
-  </div>
-</div>
-
 </body>
 </html>
