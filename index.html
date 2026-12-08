@@ -2,12 +2,13 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.9">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="app-version" content="1.1.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
 :root{
+  --kb:0px;
   --bg:#07060b; --bg2:#0b0912; --panel:#110e1a; --panel2:#171322;
   --text:#ece8fa; --muted:#8f89a6;
   --violet:#a855f7; --violet-deep:#7c3aed; --violet-soft:rgba(168,85,247,.14);
@@ -18,7 +19,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
 body{
-  margin:0;display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+  margin:0;display:flex;flex-direction:column;height:calc(100dvh - var(--kb,0px));overflow:hidden;
   color:var(--text);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;
   background:
     radial-gradient(880px 520px at 8% -12%,rgba(124,58,237,.22),transparent 62%),
@@ -929,7 +930,27 @@ function probeSummary(results){
 }
 
 /* ---------- conversation ---------- */
-async function chatCall(svc, key, model, history, system, maxTokens){
+function sleep(ms){ return new Promise(function(res){ setTimeout(res, ms); }); }
+/* Modèle surchargé / trop de requêtes / indisponible : on renvoie la requête
+   jusqu'à ce qu'elle passe, sans attendre que l'utilisateur relance. */
+function isOverloaded(res){
+  if(!res) return false;
+  if(res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504 || res.status === 529) return true;
+  var msg = String(errMessage(res) || '').toLowerCase();
+  return /overload|surcharg|rate.?limit|too many requests|quota|resource_exhausted|capacity|busy|temporar|try again|unavailable|retry/i.test(msg);
+}
+async function chatRequest(url, headers, body, onRetry){
+  var attempt = 0;
+  for(;;){
+    var r = await req(url, { method:'POST', headers:headers, body:JSON.stringify(body) }, 120000);
+    if(r.ok || !isOverloaded(r)) return r;
+    attempt++;
+    if(attempt > 40) return r;
+    if(onRetry) onRetry(attempt);
+    await sleep(attempt === 1 ? 0 : Math.min(300 * attempt, 2000));
+  }
+}
+async function chatCall(svc, key, model, history, system, maxTokens, onRetry){
   var headers = authHeaders(svc, key);
   var url, body, max = maxTokens || 1200;
   if(svc.kind === 'anthropic'){
@@ -951,14 +972,14 @@ async function chatCall(svc, key, model, history, system, maxTokens){
     url = svc.base + '/chat/completions';
     body = { model:model, temperature:0.7, messages:[{ role:'system', content:system }].concat(history) };
   }
-  var r = await req(url, { method:'POST', headers:headers, body:JSON.stringify(body) }, 120000);
+  var r = await chatRequest(url, headers, body, onRetry);
   if(!r.ok && (r.status === 400 || r.status === 422) && body.max_tokens && svc.kind !== 'anthropic' && svc.kind !== 'cohere'){
     // modèles à raisonnement : max_tokens refusé, il faut max_completion_tokens
     var retryBody = JSON.parse(JSON.stringify(body));
     delete retryBody.max_tokens;
     delete retryBody.temperature;
     retryBody.max_completion_tokens = max;
-    r = await req(url, { method:'POST', headers:headers, body:JSON.stringify(retryBody) }, 120000);
+    r = await chatRequest(url, headers, retryBody, onRetry);
   }
   if(!r.ok) throw new Error(errMessage(r));
   var j = r.json || {};
@@ -1229,7 +1250,9 @@ async function sendMessage(){
     .map(function(m){ return { role: m.role, content: m.content }; });
 
   try{
-    var reply = await chatCall(svc, key, cfg.model, history, systemPrompt());
+    var reply = await chatCall(svc, key, cfg.model, history, systemPrompt(), 1200, function(attempt){
+      if(attempt === 1 || attempt % 5 === 0) toast('Modèle surchargé — nouvelle tentative (' + attempt + ')');
+    });
     chat.messages.push({ role:'assistant', content: reply });
     saveChats();
     renderChat();
@@ -1258,6 +1281,32 @@ function updateSendState(){
   sendBtn.disabled = !input.value.trim();
 }
 input.addEventListener('input', function(){ resizeInput(); updateSendState(); });
+
+/* ---------- clavier tactile : garder la barre de saisie au-dessus ---------- */
+function syncKeyboard(){
+  var vv = window.visualViewport;
+  var kb = 0;
+  if(vv){
+    kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  }
+  // en dessous de 60 px c'est du bruit (barre d'outils), pas un clavier
+  if(kb < 60) kb = 0;
+  document.documentElement.style.setProperty('--kb', kb + 'px');
+}
+if(window.visualViewport){
+  window.visualViewport.addEventListener('resize', syncKeyboard);
+  window.visualViewport.addEventListener('scroll', syncKeyboard);
+}
+window.addEventListener('resize', syncKeyboard);
+window.addEventListener('orientationchange', function(){ setTimeout(syncKeyboard, 250); });
+input.addEventListener('focus', function(){
+  setTimeout(function(){
+    syncKeyboard();
+    var c = document.getElementById('chat');
+    if(c) c.scrollTop = c.scrollHeight;
+  }, 260);
+});
+input.addEventListener('blur', function(){ setTimeout(syncKeyboard, 120); });
 
 /* ============================================================
    Paramètres
