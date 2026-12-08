@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.2">
+<meta name="app-version" content="1.0.3">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -522,12 +522,12 @@ function verGt(a,b){
 /* ---------- mise à jour : restauration au démarrage ---------- */
 (function restoreInstalled(){
   var saved = lsGet(K.self, null);
-  if(!saved || !saved.html){ return; }
-  if(verGt(saved.version, VERSION)){
-    document.open(); document.write(saved.html); document.close();
-  }else{
-    try{ localStorage.removeItem(K.self); }catch(e){}
-  }
+  if(!saved || !saved.html) return;
+  // Le fichier disque est déjà à jour (ou plus récent) : rien à faire.
+  if(!verGt(saved.version, VERSION)) return;
+  // La version installée est plus récente : on réexécute son code directement,
+  // sans repasser par le fichier disque (qui resterait l'ancienne version).
+  try{ document.open(); document.write(saved.html); document.close(); }catch(e){}
 })();
 
 /* ---------- mise à jour : vérification automatique ---------- */
@@ -563,17 +563,44 @@ async function checkForUpdate(){
     if(v && verGt(v, VERSION)) showUpdate(v, html);
   }catch(e){}
 }
+/* Redémarre l'application sur le nouveau code, sans recharger le fichier disque.
+   Un rechargement ramènerait l'ancienne version et la mise à jour se reproposerait
+   en boucle : on remplace donc le document en place, immédiatement. */
+function applyUpdate(version, html){
+  try{ lsSet(K.self, { version: version, html: html }); }catch(e){}
+  banner.classList.remove('show');
+  pendingUpdate = null;
+  try{
+    document.open();
+    document.write(html);
+    document.close();
+  }catch(e){
+    try{ location.reload(); }catch(err){}
+  }
+}
 document.getElementById('installBtn').addEventListener('click', async function(){
   var btn = this;
+  var label = btn.textContent;
   btn.disabled = true;
+  btn.textContent = 'Installation…';
   try{
     var up = pendingUpdate;
-    if(!up || !up.html){ var html = await fetchRemoteHtml(); up = { version: metaVersion(html) || '0.0.1', html: html }; }
-    lsSet(K.self, { version: up.version, html: up.html });
-    banner.classList.remove('show');
-    location.reload();
+    if(!up || !up.html){
+      var html = await fetchRemoteHtml();
+      var v = metaVersion(html) || VERSION;
+      if(!verGt(v, VERSION)){
+        toast('Vous êtes déjà à jour.');
+        banner.classList.remove('show');
+        btn.disabled = false;
+        btn.textContent = label;
+        return;
+      }
+      up = { version: v, html: html };
+    }
+    applyUpdate(up.version, up.html);
   }catch(e){
     btn.disabled = false;
+    btn.textContent = label;
     toast('Installation impossible : ' + e.message);
   }
 });
