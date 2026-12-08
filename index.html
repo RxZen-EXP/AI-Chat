@@ -3,12 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.1.0">
+<meta name="app-version" content="1.1.1">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
 :root{
-  --kb:0px;
   --bg:#07060b; --bg2:#0b0912; --panel:#110e1a; --panel2:#171322;
   --text:#ece8fa; --muted:#8f89a6;
   --violet:#a855f7; --violet-deep:#7c3aed; --violet-soft:rgba(168,85,247,.14);
@@ -19,7 +18,8 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
 body{
-  margin:0;display:flex;flex-direction:column;height:calc(100dvh - var(--kb,0px));overflow:hidden;
+  margin:0;display:flex;flex-direction:column;overflow:hidden;
+  height:var(--app-h, 100dvh);
   color:var(--text);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;
   background:
     radial-gradient(880px 520px at 8% -12%,rgba(124,58,237,.22),transparent 62%),
@@ -1203,8 +1203,25 @@ async function learnFromTurn(chatId, svc, key, model, userText, reply){
 }
 
 /* ---------- prompt système ---------- */
+var APP_INFO = [
+  "Ce que tu dois savoir sur l'application dans laquelle tu vis (utilise ces faits dès que l'utilisateur parle de l'appli, de ses réglages, de ses bugs ou de son fonctionnement) :",
+  "- Nova est une application de chat IA mono-fichier : un seul index.html, sans serveur ni installation. Tout s'exécute dans le navigateur du téléphone.",
+  "- Code source public : dépôt GitHub RxZen-EXP/AI-Chat, branche main, fichier index.html. Version affichée par cette copie : " + VERSION + ".",
+  "- La clé API reste dans le navigateur (localStorage) : elle n'est envoyée qu'au fournisseur choisi, jamais à un tiers.",
+  "- Menu ☰ en haut à gauche : Nouveau chat, Personnalisation, la liste des conversations (plus récente en haut), Paramètres.",
+  "- Paramètres : on choisit un service dans une liste déroulante, on colle sa clé, puis « Tester la clé » interroge TOUS les modèles du service et ne garde que ceux qui répondent ; on choisit ensuite le modèle dans un second sélecteur, puis Enregistrer.",
+  "- Services pris en charge : OpenAI, Anthropic, Google AI (Gemini), xAI Grok, Mistral, Groq, DeepSeek, OpenRouter, Together, Fireworks, Cerebras, Perplexity, Cohere, Moonshot/Kimi, Qwen, Z.ai GLM, NVIDIA NIM, GitHub Models.",
+  "- Personnalisation, trois onglets : « Façon de répondre » (style et consignes), « Infos sur moi » (l'utilisateur ajoute lui-même des informations), « Mémoire » (ce que l'appli retient automatiquement).",
+  "- Mémoire : après chaque échange, l'appli extrait en silence les informations DURABLES (goûts, métier, projets, préférences, situation) et ignore l'anecdotique (repas, météo, humeur du jour). Une information qui revient dans au moins 3 conversations différentes devient automatiquement une mémoire importante. L'utilisateur peut supprimer une entrée à la main.",
+  "- Ce que tu reçois à chaque message : la description de Nova, les consignes de style, les infos sur moi et la mémoire de long terme.",
+  "- Mise à jour : au lancement, l'appli lit la version publiée sur GitHub ; si elle est plus récente, un bandeau « Mise à jour vX disponible » propose Installer ou Plus tard. Installer remplace le document courant par le nouveau HTML et redémarre aussitôt l'application, sans recharger le fichier du téléphone.",
+  "- Interface mobile : la barre de saisie reste au-dessus du clavier tactile, Entrée envoie, Maj+Entrée fait un saut de ligne, l'historique est conservé, Nova a un avatar rond violet.",
+  "- Limites réelles : certains fournisseurs refusent les appels directs depuis un navigateur (CORS) et l'appli affiche alors l'erreur exacte du service ; quand un modèle est surchargé (429), l'appli relance la requête automatiquement jusqu'à ce qu'elle passe.",
+  "- Tu n'as accès ni au téléphone, ni aux fichiers, ni aux réglages système, ni à Internet : tu produis du texte à partir de la conversation. Si on te demande une action hors de ta portée, dis-le clairement et propose ce que l'appli permet réellement de faire.",
+  "- Ne prétends jamais avoir modifié l'appli, installé une mise à jour ou changé un réglage : ce sont des actions de l'utilisateur dans l'interface."
+].join('\n');
 function systemPrompt(){
-  var parts = ["Tu es Nova, une assistante IA chaleureuse, précise et utile. Réponds dans la langue de l'utilisateur, avec un ton naturel et concis."];
+  var parts = ["Tu es Nova, une assistante IA chaleureuse, précise et utile. Réponds dans la langue de l'utilisateur, avec un ton naturel et concis.", APP_INFO];
   if(cfg.system && cfg.system.trim()) parts.push("Instructions de l'utilisateur sur ta façon de répondre :\n" + cfg.system.trim());
   if(aboutMe.length){
     parts.push("Informations que l'utilisateur a données sur lui :\n- " + aboutMe.slice(0,40).map(function(i){ return i.text; }).join('\n- '));
@@ -1282,31 +1299,45 @@ function updateSendState(){
 }
 input.addEventListener('input', function(){ resizeInput(); updateSendState(); });
 
-/* ---------- clavier tactile : garder la barre de saisie au-dessus ---------- */
+/* ---------- clavier tactile : la barre de saisie reste au-dessus ---------- */
+/* On ne se fie ni à 100dvh ni à un décalage calculé : la hauteur de l'appli
+   est mise à la hauteur RÉELLEMENT visible, en pixels, sans attendre d'événement. */
+var kbTimer = null;
 function syncKeyboard(){
   var vv = window.visualViewport;
-  var kb = 0;
-  if(vv){
-    kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-  }
-  // en dessous de 60 px c'est du bruit (barre d'outils), pas un clavier
-  if(kb < 60) kb = 0;
-  document.documentElement.style.setProperty('--kb', kb + 'px');
+  var h = (vv && vv.height) ? vv.height : window.innerHeight;
+  if(!h || h < 120) h = window.innerHeight || h;
+  document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
 }
+function watchKeyboard(){
+  syncKeyboard();
+  if(kbTimer) clearInterval(kbTimer);
+  // certains navigateurs mobiles n'émettent aucun resize à l'ouverture du clavier
+  kbTimer = setInterval(syncKeyboard, 250);
+}
+function stopWatchingKeyboard(){
+  setTimeout(function(){
+    if(kbTimer){ clearInterval(kbTimer); kbTimer = null; }
+    syncKeyboard();
+  }, 500);
+}
+window.addEventListener('resize', syncKeyboard);
+window.addEventListener('load', syncKeyboard);
 if(window.visualViewport){
   window.visualViewport.addEventListener('resize', syncKeyboard);
   window.visualViewport.addEventListener('scroll', syncKeyboard);
 }
-window.addEventListener('resize', syncKeyboard);
 window.addEventListener('orientationchange', function(){ setTimeout(syncKeyboard, 250); });
 input.addEventListener('focus', function(){
+  watchKeyboard();
   setTimeout(function(){
     syncKeyboard();
     var c = document.getElementById('chat');
     if(c) c.scrollTop = c.scrollHeight;
-  }, 260);
+  }, 300);
 });
-input.addEventListener('blur', function(){ setTimeout(syncKeyboard, 120); });
+input.addEventListener('blur', stopWatchingKeyboard);
+syncKeyboard();
 
 /* ============================================================
    Paramètres
