@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.3">
+<meta name="app-version" content="1.2.4">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -494,6 +494,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
           <span class="switch" id="speakSwitch"><input type="checkbox" id="speakToggle"><i></i></span>
         </label>
         <p class="status" id="ttsNote"></p>
+        <p class="sec-desc" style="margin-top:8px">En mode direct (touche ondes), Nova parle toujours à voix haute, même si cette option est coupée.</p>
         <p class="sec-desc" style="margin-top:10px">Avec OpenAI, Groq ou Google AI, Nova utilise une voix neuronale, plus naturelle. Sans clé, elle utilise la voix du téléphone.</p>
         <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
         <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
@@ -1441,7 +1442,7 @@ async function sendMessage(){
   if(!svc || !cfg.model || !key){
     openPanel();
     toast('Choisissez un service et un modèle dans les paramètres.');
-    return;
+    return { ok:false, error:'service, modèle ou clé manquant' };
   }
   var chat = currentChat();
   if(!chat){
@@ -1469,8 +1470,8 @@ async function sendMessage(){
 
   try{
     var liveToo = live.on;
-    var sys = systemPrompt() + (liveToo ? '\n\nMode direct : conversation orale. Réponds en une à trois phrases courtes, sans liste ni titre.' : '');
-    var maxOut = liveToo ? 600 : 1200;
+    var sys = systemPrompt() + (liveToo ? '\n\nMode direct : conversation orale. Réponds en une phrase courte, deux au maximum, sans liste ni titre. Va droit au but.' : '');
+    var maxOut = liveToo ? 400 : 1200;
     var raw = '';
     var streamed = false;
     var msg = { role:'assistant', content:'' };
@@ -1517,8 +1518,15 @@ async function sendMessage(){
       });
     }
     learnFromTurn(chat.id, svc, key, cfg.model, text, reply);
+    return { ok:true, reply:reply };
   }catch(e){
+    // la bulle vide posée pour le flux ne doit pas rester si rien n'est arrivé
+    if(msg && !String(msg.content || '').trim()){
+      var at = chat.messages.indexOf(msg);
+      if(at >= 0) chat.messages.splice(at, 1);
+    }
     chat.messages.push({ role:'assistant', content:"Erreur : " + (e.message || 'requête échouée'), error:true });
+    return { ok:false, error:(e.message || 'requête échouée') };
   }finally{
     var t = $('typingRow');
     if(t) t.remove();
@@ -1740,8 +1748,10 @@ async function fetchTtsBlob(text){
 /* ---------- voix : file d'attente de phrases ---------- */
 /* Chaque phrase part vers le fournisseur dès qu'elle est complète, et la
    phrase suivante est préparée pendant que la précédente se joue. */
-var voiceOut = { q:[], busy:false, cur:null, url:null, stopped:false, mute:false, onIdle:null };
+var voiceOut = { q:[], busy:false, cur:null, url:null, stopped:false, mute:false, onIdle:null, timer:null, fails:0 };
 var voiceBuf = '';
+var voiceCache = {};
+var voiceToken = 0;
 function wantVoice(){ return !!cfg.speak || (typeof live !== 'undefined' && !!live.on); }
 function voiceIdle(){
   return new Promise(function(res){
@@ -1754,7 +1764,10 @@ function voiceStop(){
   voiceOut.stopped = true;
   voiceOut.mute = false;
   voiceBuf = '';
-  try{ if(voiceOut.cur){ voiceOut.cur.pause(); voiceOut.cur.src = ''; } }catch(e){}
+  voiceCache = {};
+  voiceToken++;
+  if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
+  try{ if(voiceOut.cur){ voiceOut.cur.onended = null; voiceOut.cur.pause(); voiceOut.cur.src = ''; } }catch(e){}
   voiceOut.cur = null;
   try{ if(voiceOut.url){ URL.revokeObjectURL(voiceOut.url); voiceOut.url = null; } }catch(e){}
   try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
@@ -1762,6 +1775,12 @@ function voiceStop(){
   if(voiceOut.onIdle){ var f = voiceOut.onIdle; voiceOut.onIdle = null; f(); }
 }
 function stopTts(){ voiceStop(); }
+function ttsGet(text){
+  if(!voiceCache[text]){
+    voiceCache[text] = fetchTtsBlob(text).then(function(b){ return b; }, function(){ return null; });
+  }
+  return voiceCache[text];
+}
 function voiceNext(){
   if(voiceOut.stopped) return;
   if(!voiceOut.q.length){
@@ -1772,19 +1791,40 @@ function voiceNext(){
   voiceOut.busy = true;
   var text = voiceOut.q.shift();
   ttsLastText = text;
-  fetchTtsBlob(text).then(function(blob){
-    if(voiceOut.stopped) return;
+  var token = ++voiceToken;
+  var done = false;
+  function advance(){
+    if(done) return;
+    done = true;
+    if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
+    if(voiceOut.stopped || token !== voiceToken) return;
+    voiceNext();
+  }
+  function guard(){
+    if(voiceOut.timer) clearTimeout(voiceOut.timer);
+    voiceOut.timer = setTimeout(advance, Math.min(25000, 1400 + text.length * 110));
+  }
+  // la phrase suivante part au fournisseur pendant que celle-ci se joue
+  if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
+  ttsGet(text).then(function(blob){
+    if(voiceOut.stopped || token !== voiceToken) return;
+    if(!blob){
+      voiceOut.fails = (voiceOut.fails || 0) + 1;
+      if((live.on || cfg.speak) && voiceOut.fails === 2) toast('Voix neuronale indisponible : j’utilise la voix du téléphone.');
+      systemSpeak(text, advance);
+      guard();
+      return;
+    }
+    voiceOut.fails = 0;
     try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
     voiceOut.url = URL.createObjectURL(blob);
     var a = new Audio(voiceOut.url);
     voiceOut.cur = a;
-    a.onended = function(){ voiceNext(); };
-    a.onerror = function(){ systemSpeak(text, voiceNext); };
+    a.onended = advance;
+    a.onerror = function(){ systemSpeak(text, advance); };
     var p = a.play();
-    if(p && p.catch) p.catch(function(){ systemSpeak(text, voiceNext); });
-  }).catch(function(){
-    if(voiceOut.stopped) return;
-    systemSpeak(text, voiceNext);
+    if(p && p.catch) p.catch(function(){ systemSpeak(text, advance); });
+    guard();
   });
 }
 function voiceSay(text){
@@ -1793,6 +1833,7 @@ function voiceSay(text){
   voiceOut.stopped = false;
   voiceOut.q.push(clean);
   if(!voiceOut.busy) voiceNext();
+  else if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
 }
 function voiceStreamStart(){ voiceBuf = ''; voiceOut.mute = false; }
 function voiceFeed(chunk){
@@ -1803,6 +1844,11 @@ function voiceFeed(chunk){
   var cut = -1;
   var m = voiceBuf.match(/^[\s\S]*?[.!?…]+["'»)\]]*\s/);
   if(m) cut = m[0].length;
+  if(cut < 0){
+    // une virgule suffit à lancer une première phrase : la voix démarre plus tôt
+    var c2 = voiceBuf.match(/^[\s\S]{18,}?[,;:]\s/);
+    if(c2) cut = c2[0].length;
+  }
   if(cut < 0 && voiceBuf.length > 180){
     var sp = voiceBuf.lastIndexOf(' ');
     if(sp > 60) cut = sp + 1;
@@ -1818,7 +1864,7 @@ function voiceStreamEnd(){
   voiceBuf = '';
 }
 function speakText(text, force, btn){
-  if(!force && !cfg.speak) return;
+  if(!force && !wantVoice()) return;
   var clean = cleanSpeakText(text);
   if(!clean) return;
   if(btn) btn.disabled = true;
@@ -1850,11 +1896,9 @@ function stopLiveRec(){
 }
 function liveStop(){
   live.on = false;
+  live.misses = 0;
   stopLiveRec();
   voiceStop();
-  cfg.speak = live.wasSpeak;
-  saveCfg();
-  applySpeakToggle();
   liveStatus('');
 }
 function liveStart(){
@@ -1863,10 +1907,7 @@ function liveStart(){
   var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
   if(!svc || !cfg.model || !key){ openPanel(); toast('Choisissez d’abord un service, un modèle et une clé.'); return; }
   live.on = true;
-  live.wasSpeak = !!cfg.speak;
-  cfg.speak = true;
-  saveCfg();
-  applySpeakToggle();
+  live.misses = 0;
   liveStatus('En écoute…');
   liveListen();
 }
@@ -1874,17 +1915,22 @@ async function liveTurn(txt){
   liveStatus('Nova réfléchit…');
   input.value = txt;
   resizeInput(); updateSendState();
-  try{ await sendMessage(); }catch(e){}
+  var res = null;
+  try{ res = await sendMessage(); }catch(e){ res = { ok:false, error:(e && e.message) || 'erreur' }; }
   input.value = '';
   resizeInput(); updateSendState();
+  if(res && res.ok === false){
+    toast('Réponse impossible : ' + (res.error || 'erreur'));
+    voiceSay("Je n'ai pas pu répondre.");
+  }
   liveStatus('Nova parle…');
-  await Promise.race([voiceIdle(), new Promise(function(r){ setTimeout(r, 45000); })]);
-  if(live.on) setTimeout(liveListen, 260);
+  await Promise.race([voiceIdle(), new Promise(function(r){ setTimeout(r, 25000); })]);
+  if(live.on) setTimeout(liveListen, (res && res.ok === false) ? 1500 : 260);
 }
 function liveListen(){
   if(!live.on || live.listening) return;
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if(!SR) return liveRecordOnce();
+  if(!SR || live.misses === -1) return liveRecordOnce();
   var rec = new SR();
   live.rec = rec;
   live.listening = true;
@@ -1906,12 +1952,20 @@ function liveListen(){
     var err = String((ev && ev.error) || '');
     live.listening = false; live.rec = null;
     if(!live.on) return;
-    if(err === 'not-allowed' || err === 'service-not-allowed'){
+    if(err === 'not-allowed'){
       toast('Micro refusé.');
       liveStop();
       return;
     }
-    setTimeout(liveListen, err === 'no-speech' ? 300 : 700);
+    if(err === 'network' || err === 'service-not-allowed' || err === 'audio-capture'){
+      if(live.misses !== -1){
+        live.misses = -1;
+        toast('Reconnaissance du téléphone indisponible : je passe par le dictaphone.');
+      }
+      setTimeout(liveRecordOnce, 300);
+      return;
+    }
+    setTimeout(liveListen, err === 'no-speech' ? 250 : 600);
   };
   rec.onend = function(){
     live.listening = false; live.rec = null;
@@ -1919,7 +1973,8 @@ function liveListen(){
     var txt = String(finalText || input.value || '').trim();
     input.value = '';
     resizeInput(); updateSendState();
-    if(!txt){ setTimeout(liveListen, 300); return; }
+    if(!txt){ setTimeout(liveListen, 250); return; }
+    live.misses = 0;
     liveTurn(txt);
   };
   try{ rec.start(); }
@@ -1949,7 +2004,7 @@ async function liveRecordOnce(){
       var avg = sum / data.length, now = Date.now();
       if(avg > 11){ loud = true; quietAt = 0; }
       else if(loud && !quietAt){ quietAt = now; }
-      if((loud && quietAt && now - quietAt > 850) || now - start > 20000 || (!loud && now - start > 6000)) finish();
+      if((loud && quietAt && now - quietAt > 600) || now - start > 20000 || (!loud && now - start > 4000)) finish();
     }, 90);
     function finish(){
       if(done) return;
