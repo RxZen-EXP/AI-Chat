@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.7">
+<meta name="app-version" content="1.0.8">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -729,7 +729,9 @@ function authHeaders(svc, key){
     h['anthropic-version'] = '2023-06-01';
     h['anthropic-dangerous-direct-browser-access'] = 'true';
   }else if(svc.kind==='google'){
-    h['x-goog-api-key'] = key;
+    // la clé voyage dans l'URL (?key=…), comme dans le projet de référence :
+    // l'en-tête x-goog-api-key déclenche une requête préparatoire et un refus
+    // dont la réponse n'est pas lisible depuis une page locale (erreur réseau).
   }else{
     h['Authorization'] = 'Bearer ' + key;
   }
@@ -842,9 +844,12 @@ async function listModels(svc, key){
 }
 
 /* ----- tester un modèle ----- */
-function probeUrl(svc, model){
+function geminiUrl(svc, model, key){
+  return svc.base + '/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cleanKey(key));
+}
+function probeUrl(svc, model, key){
   if(svc.kind === 'anthropic') return svc.base + '/messages';
-  if(svc.kind === 'google') return svc.base + '/' + model + ':generateContent';
+  if(svc.kind === 'google') return geminiUrl(svc, model, key);
   if(svc.kind === 'cohere') return svc.base + '/v2/chat';
   return svc.base + '/chat/completions';
 }
@@ -866,13 +871,7 @@ function probeBodies(svc, model){
   ];
 }
 function probeVariants(svc, key, model){
-  var url = probeUrl(svc, model);
-  var list = [{ url:url, headers:authHeaders(svc, key) }];
-  if(svc.kind === 'google'){
-    // clé dans l'URL et aucun en-tête personnalisé : pas de requête préparatoire CORS
-    list.push({ url:url + '?key=' + encodeURIComponent(cleanKey(key)), headers:{ 'Content-Type':'text/plain' } });
-  }
-  return list;
+  return [{ url:probeUrl(svc, model, key), headers:authHeaders(svc, key) }];
 }
 async function probeModel(svc, key, model){
   var bodies = probeBodies(svc, model);
@@ -937,7 +936,7 @@ async function chatCall(svc, key, model, history, system, maxTokens){
     body = { model:model, max_tokens:max, system:system,
       messages:history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content:m.content }; }) };
   }else if(svc.kind === 'google'){
-    url = svc.base + '/' + model + ':generateContent';
+    url = geminiUrl(svc, model, key);
     body = {
       systemInstruction: system ? { parts:[{ text:system }] } : undefined,
       contents: history.map(function(m){ return { role: m.role === 'assistant' ? 'model' : 'user', parts:[{ text:m.content }] }; }),
@@ -1400,7 +1399,8 @@ testBtn.addEventListener('click', async function(){
       var d = probeSummary(results);
       var netOnly = results.every(function(r){ return !r.status; });
       var allTimeout = netOnly && results.every(function(r){ return /aucune réponse/.test(r.message || ''); });
-      testStatus.textContent = "Aucun modèle n'a répondu (" + d.total + " testés)"
+      var authFail = results.length > 0 && results.every(function(r){ return r.status === 401 || r.status === 403; });
+      testStatus.textContent = (authFail ? ('Clé refusée par ' + svc.label) : ("Aucun modèle n'a répondu (" + d.total + " testés)"))
         + (d.errors.length ? ' · ' + d.errors.join(' · ') : '')
         + (listError ? ' · liste : ' + listError : '')
         + (allTimeout ? " · les appels partent mais restent sans réponse : connexion lente ou blocage réseau de l'opérateur." : '')
