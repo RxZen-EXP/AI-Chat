@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.5">
+<meta name="app-version" content="1.2.6">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -1792,10 +1792,20 @@ async function fetchTtsBlob(text){
 /* ---------- voix : file d'attente de phrases ---------- */
 /* Chaque phrase part vers le fournisseur dès qu'elle est complète, et la
    phrase suivante est préparée pendant que la précédente se joue. */
-var voiceOut = { q:[], busy:false, cur:null, url:null, stopped:false, mute:false, onIdle:null, timer:null, fails:0 };
+var voiceOut = { q:[], busy:false, cur:null, url:null, stopped:false, mute:false, onIdle:null, timer:null, fails:0, node:null, gain:null, startedAt:0 };
 var voiceBuf = '';
 var voiceCache = {};
 var voiceToken = 0;
+var audioCtx = null;
+/* Sortie audio par Web Audio : un tres court fondu au debut et a la fin de
+   chaque phrase supprime le clic au point et a la virgule. */
+function getCtx(){
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC) return null;
+  if(!audioCtx){ try{ audioCtx = new AC(); }catch(e){ return null; } }
+  if(audioCtx.state === 'suspended'){ try{ audioCtx.resume(); }catch(e){} }
+  return audioCtx;
+}
 function wantVoice(){ return !!cfg.speak || (typeof live !== 'undefined' && !!live.on); }
 function voiceIdle(){
   return new Promise(function(res){
@@ -1811,6 +1821,18 @@ function voiceStop(){
   voiceCache = {};
   voiceToken++;
   if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
+  if(voiceOut.node){
+    try{
+      var t = audioCtx ? audioCtx.currentTime : 0;
+      if(audioCtx && voiceOut.gain){
+        voiceOut.gain.gain.cancelScheduledValues(t);
+        voiceOut.gain.gain.setValueAtTime(voiceOut.gain.gain.value, t);
+        voiceOut.gain.gain.linearRampToValueAtTime(0, t + 0.025);
+      }
+      voiceOut.node.stop(t + 0.03);
+    }catch(e){ try{ voiceOut.node.stop(); }catch(e2){} }
+    voiceOut.node = null; voiceOut.gain = null;
+  }
   try{ if(voiceOut.cur){ voiceOut.cur.onended = null; voiceOut.cur.pause(); voiceOut.cur.src = ''; } }catch(e){}
   voiceOut.cur = null;
   try{ if(voiceOut.url){ URL.revokeObjectURL(voiceOut.url); voiceOut.url = null; } }catch(e){}
@@ -1841,6 +1863,7 @@ function voiceNext(){
     if(done) return;
     done = true;
     if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
+    voiceOut.node = null; voiceOut.gain = null; voiceOut.cur = null;
     if(voiceOut.stopped || token !== voiceToken) return;
     voiceNext();
   }
@@ -1861,17 +1884,44 @@ function voiceNext(){
       return;
     }
     voiceOut.fails = 0;
-    try{
-      try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
-      voiceOut.url = URL.createObjectURL(blob);
-      var a = new Audio(voiceOut.url);
-      voiceOut.cur = a;
-      a.onended = advance;
-      a.onerror = function(){ systemSpeak(text, advance); };
-      var p = a.play();
-      if(p && p.catch) p.catch(function(){ systemSpeak(text, advance); });
-    }catch(e){ systemSpeak(text, advance); }
-    guard(Math.min(25000, 1400 + text.length * 110));
+    function elementPlay(){
+      try{
+        try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
+        voiceOut.url = URL.createObjectURL(blob);
+        var a = new Audio(voiceOut.url);
+        voiceOut.cur = a;
+        a.onended = advance;
+        a.onerror = function(){ systemSpeak(text, advance); };
+        var p = a.play();
+        if(p && p.catch) p.catch(function(){ systemSpeak(text, advance); });
+        voiceOut.startedAt = Date.now();
+        guard(Math.min(25000, 1400 + text.length * 110));
+      }catch(e){ systemSpeak(text, advance); }
+    }
+    var ctx = getCtx();
+    if(!ctx){ elementPlay(); return; }
+    blob.arrayBuffer().then(function(ab){
+      ctx.decodeAudioData(ab, function(buf){
+        if(voiceOut.stopped || token !== voiceToken) return;
+        try{
+          var src = ctx.createBufferSource();
+          src.buffer = buf;
+          var g = ctx.createGain();
+          src.connect(g); g.connect(ctx.destination);
+          var t0 = ctx.currentTime + 0.02, dur = buf.duration || 0;
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(1, t0 + 0.025);
+          if(dur > 0.1){
+            g.gain.setValueAtTime(1, t0 + dur - 0.045);
+            g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+          }
+          src.onended = advance;
+          voiceOut.node = src; voiceOut.gain = g; voiceOut.startedAt = Date.now();
+          src.start(t0);
+          guard(Math.min(25000, dur * 1000 + 800));
+        }catch(e){ elementPlay(); }
+      }, function(){ elementPlay(); });
+    }, function(){ elementPlay(); });
   });
 }
 function voiceSay(text){
@@ -1927,7 +1977,12 @@ function speakMessage(idx, btn){
 }
 
 /* ---------- discussion en direct ---------- */
-var live = { on:false, rec:null, listening:false, wasSpeak:false };
+/* Un seul micro pour tout : détection de la parole, coupure de Nova quand
+   l'utilisateur parle, et enregistrement. L'annulation d'écho empêche la voix
+   de Nova de revenir dans le micro. */
+var live = { on:false, stream:null, ac:null, an:null, buf:null, rec:null, chunks:[], iv:null,
+             state:'off', loud:0, quietAt:0, startAt:0, ignore:'' };
+var LIVE_ON = 0.035, LIVE_BARGE = 0.075;
 var liveBtn = $('liveBtn'), liveBar = $('liveBar'), liveText = $('liveText');
 
 function liveStatus(text){
@@ -1936,29 +1991,68 @@ function liveStatus(text){
   if(liveBtn){ liveBtn.classList.toggle('on', live.on); liveBtn.setAttribute('aria-pressed', live.on ? 'true' : 'false'); }
 }
 function stopLiveRec(){
-  try{ if(live.rec && live.rec.abort) live.rec.abort(); }catch(e){}
-  try{ if(live.rec && live.rec.stop) live.rec.stop(); }catch(e){}
+  live.state = 'off';
+  if(live.iv){ clearInterval(live.iv); live.iv = null; }
+  try{ if(live.rec && live.rec.state !== 'inactive') live.rec.stop(); }catch(e){}
   live.rec = null;
-  live.listening = false;
+  live.chunks = [];
+  try{ if(live.stream) live.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+  live.stream = null;
+  try{ if(live.ac && live.ac.close) live.ac.close(); }catch(e){}
+  live.ac = null;
+  live.an = null;
 }
 function liveStop(){
   live.on = false;
-  live.misses = 0;
   stopLiveRec();
   voiceStop();
   liveStatus('');
 }
-function liveStart(){
+async function liveStart(){
   if(live.on){ liveStop(); return; }
   var svc = svcById(cfg.service);
   var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
   if(!svc || !cfg.model || !key){ openPanel(); toast('Choisissez d’abord un service, un modèle et une clé.'); return; }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    showMicHelp();
+    if(micHelpNote) micHelpNote.textContent = "Cette application ne donne pas accès au microphone. Ouvrez la page dans Chrome pour parler en direct.";
+    return;
+  }
+  try{
+    live.stream = await navigator.mediaDevices.getUserMedia({
+      audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1 }
+    });
+  }catch(e){
+    if(micErrorKind(e) === 'denied') showMicHelp(e);
+    else toast('Micro indisponible : ' + (e.message || 'erreur') + '.');
+    return;
+  }
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if(!AC){ toast('Audio indisponible sur cet appareil.'); stopLiveRec(); return; }
+  try{
+    live.ac = new AC();
+    try{ live.ac.resume(); }catch(e){}
+    var src = live.ac.createMediaStreamSource(live.stream);
+    live.an = live.ac.createAnalyser();
+    live.an.fftSize = 1024;
+    src.connect(live.an);
+    live.buf = new Uint8Array(live.an.fftSize);
+  }catch(e){
+    toast('Micro non exploitable : ' + (e.message || 'erreur') + '.');
+    stopLiveRec();
+    return;
+  }
   live.on = true;
-  live.misses = 0;
-  liveStatus('En écoute…');
-  liveListen();
+  live.state = 'listen';
+  live.loud = 0;
+  live.quietAt = 0;
+  live.ignore = '';
+  getCtx();
+  liveStatus('Parlez, je vous écoute…');
+  live.iv = setInterval(liveTick, 90);
 }
 async function liveTurn(txt){
+  live.state = 'idle';
   liveStatus('Nova réfléchit…');
   input.value = txt;
   resizeInput(); updateSendState();
@@ -1966,123 +2060,107 @@ async function liveTurn(txt){
   try{ res = await sendMessage(); }catch(e){ res = { ok:false, error:(e && e.message) || 'erreur' }; }
   input.value = '';
   resizeInput(); updateSendState();
+  if(res && res.reply) live.ignore = cleanSpeakText(res.reply);
   if(res && res.ok === false){
     toast('Réponse impossible : ' + (res.error || 'erreur'));
     voiceSay("Je n'ai pas pu répondre.");
   }
   liveStatus('Nova parle…');
   await Promise.race([voiceIdle(), new Promise(function(r){ setTimeout(r, 25000); })]);
-  if(live.on) setTimeout(liveListen, (res && res.ok === false) ? 1500 : 260);
+  if(!live.on) return;
+  setTimeout(function(){
+    if(!live.on || liveBusySpeaking()) return;
+    live.state = 'listen';
+    live.quietAt = 0;
+    live.loud = 0;
+    liveStatus('Parlez, je vous écoute…');
+  }, 380);
 }
-function liveListen(){
-  if(!live.on || live.listening) return;
-  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if(!SR || live.misses === -1) return liveRecordOnce();
-  var rec = new SR();
-  live.rec = rec;
-  live.listening = true;
-  rec.lang = 'fr-FR';
-  rec.interimResults = true;
-  rec.continuous = false;
-  rec.maxAlternatives = 1;
-  var finalText = '';
-  liveStatus('Parlez, je vous écoute…');
-  rec.onresult = function(ev){
-    var interim = '';
-    for(var i = ev.resultIndex; i < ev.results.length; i++){
-      var t = (ev.results[i] && ev.results[i][0] && ev.results[i][0].transcript) || '';
-      if(ev.results[i].isFinal) finalText += t; else interim += t;
-    }
-    if(interim){ input.value = finalText + interim; resizeInput(); }
-  };
-  rec.onerror = function(ev){
-    var err = String((ev && ev.error) || '');
-    live.listening = false; live.rec = null;
-    if(!live.on) return;
-    if(err === 'not-allowed'){
-      toast('Micro refusé.');
-      liveStop();
-      return;
-    }
-    if(err === 'network' || err === 'service-not-allowed' || err === 'audio-capture'){
-      if(live.misses !== -1){
-        live.misses = -1;
-        toast('Reconnaissance du téléphone indisponible : je passe par le dictaphone.');
+function liveLevel(){
+  if(!live.an) return 0;
+  live.an.getByteTimeDomainData(live.buf);
+  var sum = 0, n = live.buf.length;
+  for(var i=0;i<n;i++){ var v = (live.buf[i] - 128) / 128; sum += v * v; }
+  return Math.sqrt(sum / n);
+}
+function liveBusySpeaking(){ return !!(voiceOut.busy || voiceOut.cur || voiceOut.node); }
+function liveTick(){
+  if(!live.on) return;
+  var now = Date.now(), r = liveLevel();
+  // Nova parle : on guette une prise de parole de l'utilisateur
+  if(liveBusySpeaking() || live.state === 'wait'){
+    if(voiceOut.startedAt && now - voiceOut.startedAt < 220) return;
+    if(r > LIVE_BARGE){
+      live.loud++;
+      if(live.loud >= 3){
+        live.loud = 0;
+        live.quietAt = 0;
+        voiceStop();
+        liveStartRec();
       }
-      setTimeout(liveRecordOnce, 300);
-      return;
+    }else{
+      live.loud = 0;
     }
-    setTimeout(liveListen, err === 'no-speech' ? 250 : 600);
-  };
-  rec.onend = function(){
-    live.listening = false; live.rec = null;
-    if(!live.on) return;
-    var txt = String(finalText || input.value || '').trim();
-    input.value = '';
-    resizeInput(); updateSendState();
-    if(!txt){ setTimeout(liveListen, 250); return; }
-    live.misses = 0;
-    liveTurn(txt);
-  };
-  try{ rec.start(); }
-  catch(e){ live.listening = false; live.rec = null; toast('Micro indisponible.'); liveStop(); }
-}
-async function liveRecordOnce(){
-  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
-    toast('Micro indisponible.');
-    liveStop();
     return;
   }
-  try{
-    var stream = await navigator.mediaDevices.getUserMedia({ audio:true });
-    var mime = pickAudioMime();
-    var mr = new MediaRecorder(stream, mime ? { mimeType:mime, audioBitsPerSecond:32000 } : { audioBitsPerSecond:32000 });
-    var chunks = [];
-    var ac = new (window.AudioContext || window.webkitAudioContext)();
-    var an = ac.createAnalyser();
-    an.fftSize = 512;
-    ac.createMediaStreamSource(stream).connect(an);
-    var data = new Uint8Array(an.frequencyBinCount);
-    var loud = false, quietAt = 0, start = Date.now(), done = false;
-    var iv = setInterval(function(){
-      an.getByteFrequencyData(data);
-      var sum = 0;
-      for(var i=0;i<data.length;i++) sum += data[i];
-      var avg = sum / data.length, now = Date.now();
-      if(avg > 11){ loud = true; quietAt = 0; }
-      else if(loud && !quietAt){ quietAt = now; }
-      if((loud && quietAt && now - quietAt > 600) || now - start > 20000 || (!loud && now - start > 4000)) finish();
-    }, 90);
-    function finish(){
-      if(done) return;
-      done = true;
-      clearInterval(iv);
-      try{ ac.close(); }catch(e){}
-      try{ stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
-      try{ if(mr.state !== 'inactive') mr.stop(); }catch(e){}
-    }
-    mr.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
-    mr.onstop = async function(){
-      live.listening = false;
-      if(!live.on) return;
-      var blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
-      if(blob.size < 1500){ setTimeout(liveListen, 300); return; }
-      liveStatus('Je transcris…');
-      var txt = '';
-      try{ if(providerCanTranscribe()) txt = await transcribeBlob(blob); }catch(e){ txt = ''; }
-      if(!txt){ try{ txt = await recognitionOnce(); }catch(e){ txt = ''; } }
-      if(!live.on) return;
-      if(!txt){ toast("Je n'ai rien entendu."); setTimeout(liveListen, 400); return; }
-      liveTurn(txt);
-    };
-    live.listening = true;
-    liveStatus('Parlez, je vous écoute…');
-    mr.start();
-  }catch(e){
-    live.listening = false;
-    toast('Micro indisponible.');
-    liveStop();
+  if(live.state === 'listen'){
+    if(r > LIVE_ON) liveStartRec();
+    return;
   }
+  if(live.state === 'record'){
+    if(r > LIVE_ON * 0.8) live.quietAt = 0;
+    else if(!live.quietAt) live.quietAt = now;
+    if((live.quietAt && now - live.quietAt > 620) || now - live.startAt > 15000) liveStopRec();
+  }
+}
+function liveStartRec(){
+  if(!window.MediaRecorder || !live.stream) return;
+  var mime = pickAudioMime();
+  var opts = mime ? { mimeType:mime, audioBitsPerSecond:32000 } : { audioBitsPerSecond:32000 };
+  var mr;
+  try{ mr = new MediaRecorder(live.stream, opts); }
+  catch(e){ live.state = 'listen'; return; }
+  live.rec = mr;
+  live.chunks = [];
+  live.state = 'record';
+  live.startAt = Date.now();
+  live.quietAt = 0;
+  mr.ondataavailable = function(e){ if(e.data && e.data.size) live.chunks.push(e.data); };
+  mr.onstop = function(){ liveAfterRec(); };
+  try{ mr.start(); }catch(e){ live.state = 'listen'; return; }
+  liveStatus('Je vous écoute…');
+}
+function liveStopRec(){
+  live.state = 'wait';
+  try{ if(live.rec && live.rec.state !== 'inactive') live.rec.stop(); }
+  catch(e){ live.state = 'listen'; }
+}
+function liveIsEcho(txt){
+  var heard = normalize(txt), said = normalize(live.ignore || '');
+  if(!said || !heard || heard.length < 6) return false;
+  return said.indexOf(heard) >= 0 || heard.indexOf(said) >= 0;
+}
+async function liveAfterRec(){
+  var mr = live.rec, chunks = live.chunks;
+  live.rec = null;
+  live.chunks = [];
+  var blob = new Blob(chunks, { type: (mr && mr.mimeType) || 'audio/webm' });
+  if(!live.on) return;
+  if(blob.size < 1200){ live.state = 'listen'; return; }
+  liveStatus('Je transcris…');
+  var txt = '';
+  if(providerCanTranscribe()){
+    try{ txt = await transcribeBlob(blob); }catch(e){ txt = ''; }
+  }
+  if(!txt){ try{ txt = await recognitionOnce(); }catch(e){ txt = ''; } }
+  if(!live.on) return;
+  txt = String(txt || '').trim();
+  if(!txt || liveIsEcho(txt)){
+    live.state = 'listen';
+    liveStatus('Parlez, je vous écoute…');
+    return;
+  }
+  liveTurn(txt);
 }
 if(liveBtn) liveBtn.addEventListener('click', liveStart);
 document.addEventListener('visibilitychange', function(){ if(document.hidden && live.on) liveStop(); });
@@ -2528,6 +2606,7 @@ function putTranscript(text){
 }
 async function startDictation(){
   if(dict.busy) return;
+  voiceStop();   // prendre la parole coupe la voix de Nova
   var svc = svcById(cfg.service);
   var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
   if(!svc || !key){ openPanel(); toast("Choisissez d'abord un service et une clé."); return; }
