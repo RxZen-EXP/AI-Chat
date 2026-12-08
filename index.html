@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.6">
+<meta name="app-version" content="1.0.7">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -525,9 +525,23 @@ function verGt(a,b){
   if(!saved || !saved.html) return;
   // Le fichier disque est déjà à jour (ou plus récent) : rien à faire.
   if(!verGt(saved.version, VERSION)) return;
-  // La version installée est plus récente : on réexécute son code directement,
-  // sans repasser par le fichier disque (qui resterait l'ancienne version).
-  try{ document.open(); document.write(saved.html); document.close(); }catch(e){}
+  // La version installée est plus récente : on réexécute son HTML directement.
+  // Important : le remplacement doit avoir lieu une fois la page chargée ;
+  // lancé pendant l'analyse du document, il est purement ignoré par le navigateur.
+  var html = saved.html, target = saved.version;
+  function go(){
+    try{ document.open(); document.write(html); document.close(); }catch(e){}
+    setTimeout(function(){
+      var m = document.querySelector('meta[name="app-version"]');
+      if(!m || m.content !== target) document.documentElement.style.visibility = '';
+    }, 700);
+  }
+  document.documentElement.style.visibility = 'hidden';
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', go, { once:true });
+  }else{
+    go();
+  }
 })();
 
 /* ---------- mise à jour : vérification automatique ---------- */
