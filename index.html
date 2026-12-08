@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.8">
+<meta name="app-version" content="1.0.9">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -845,7 +845,8 @@ async function listModels(svc, key){
 
 /* ----- tester un modèle ----- */
 function geminiUrl(svc, model, key){
-  return svc.base + '/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cleanKey(key));
+  // segment /models/ obligatoire : sans lui Google répond 404 sans en-têtes CORS
+  return svc.base + '/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(cleanKey(key));
 }
 function probeUrl(svc, model, key){
   if(svc.kind === 'anthropic') return svc.base + '/messages';
