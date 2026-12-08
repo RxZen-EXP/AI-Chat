@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.1">
+<meta name="app-version" content="1.0.2">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -27,20 +27,14 @@ body{
   -webkit-font-smoothing:antialiased;
 }
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-input,textarea{font:inherit;color:inherit}
+input,textarea,select{font:inherit;color:inherit}
 ::selection{background:rgba(168,85,247,.35)}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:rgba(168,140,255,.16);border-radius:20px;border:3px solid transparent;background-clip:content-box}
 ::-webkit-scrollbar-thumb:hover{background:rgba(168,140,255,.3);background-clip:content-box}
 ::-webkit-scrollbar-track{background:transparent}
 
-/* ---------- header ---------- */
-header{
-  display:flex;align-items:center;gap:12px;padding:10px 14px;
-  border-bottom:1px solid var(--line-soft);
-  background:rgba(7,6,11,.55);backdrop-filter:blur(14px);
-  position:relative;z-index:10;flex:0 0 auto;
-}
+/* ---------- boutons icônes ---------- */
 .icon-btn{
   width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
   border:1px solid var(--line);background:linear-gradient(180deg,#161222,#100d18);
@@ -48,14 +42,12 @@ header{
 }
 .icon-btn:hover{border-color:rgba(168,85,247,.45);color:#fff;box-shadow:0 0 20px rgba(168,85,247,.18)}
 .icon-btn:active{transform:scale(.96)}
-.brand{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
-.ava{
-  width:30px;height:30px;border-radius:50%;flex:0 0 auto;
-  background-image:var(--avatar);background-size:cover;background-position:center;
-  box-shadow:0 0 0 1px rgba(168,85,247,.4),0 0 16px rgba(168,85,247,.28);
+#menuBtn{
+  position:fixed;top:12px;left:12px;z-index:20;
+  width:42px;height:42px;
+  background:rgba(17,14,26,.86);backdrop-filter:blur(12px);
+  box-shadow:0 8px 24px rgba(0,0,0,.4);
 }
-.brand b{display:block;font-size:15px;letter-spacing:.2px;line-height:1.25}
-.brand small{display:block;color:var(--muted);font-size:11.5px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
 
 /* ---------- drawer ---------- */
 #scrim{
@@ -97,7 +89,7 @@ body.drawer-open #drawer{transform:none}
 .hint-empty{color:#6f6987;font-size:12.5px;padding:8px 12px;line-height:1.5}
 
 /* ---------- chat ---------- */
-main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:22px 16px 6px;display:flex;flex-direction:column;scroll-behavior:smooth}
+main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:66px 16px 6px;display:flex;flex-direction:column;scroll-behavior:smooth}
 .wrap{width:100%;max-width:790px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
 .empty{
   margin:auto;text-align:center;display:flex;flex-direction:column;align-items:center;
@@ -171,8 +163,8 @@ footer{flex:0 0 auto;padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
 #sendBtn:disabled{opacity:.35;box-shadow:none;cursor:not-allowed;transform:none}
 .hint{max-width:790px;margin:7px auto 0;text-align:center;font-size:11px;color:#6b6591}
 
-/* ---------- settings panel ---------- */
-#panel{
+/* ---------- feuilles (paramètres / personnalisation) ---------- */
+.sheet{
   position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;
   background:
     radial-gradient(700px 420px at 100% -10%,rgba(124,58,237,.2),transparent 60%),
@@ -180,7 +172,8 @@ footer{flex:0 0 auto;padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
     var(--bg);
   transform:translateY(100%);visibility:hidden;transition:transform .3s cubic-bezier(.22,.8,.24,1),visibility .3s;
 }
-#panel.open{transform:none;visibility:visible}
+.sheet.open{transform:none;visibility:visible}
+#customPanel{z-index:61}
 .panel-head{
   display:flex;align-items:center;gap:12px;padding:12px 16px;
   border-bottom:1px solid var(--line-soft);flex:0 0 auto;
@@ -196,28 +189,35 @@ footer{flex:0 0 auto;padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
 }
 .card h2{margin:0 0 4px;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#c3b8e6}
 .sec-desc{margin:0 0 14px;color:var(--muted);font-size:12.5px;line-height:1.5}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{
-  padding:8px 13px;border-radius:999px;font-size:13px;color:#d4cdea;
-  border:1px solid var(--line-soft);background:rgba(255,255,255,.025);transition:.15s;
+
+/* sélecteurs */
+.select{position:relative}
+.select select{
+  width:100%;appearance:none;-webkit-appearance:none;-moz-appearance:none;
+  padding:12px 42px 12px 14px;border-radius:12px;
+  background:#0b0912;border:1px solid var(--line);outline:none;
+  color:var(--text);font-size:14px;cursor:pointer;
+  transition:border-color .16s,box-shadow .16s;
 }
-.chip:hover{border-color:rgba(168,85,247,.4);color:#fff;background:rgba(168,85,247,.1)}
-.chip[aria-pressed="true"]{
-  border-color:rgba(168,85,247,.6);color:#fff;
-  background:linear-gradient(135deg,rgba(168,85,247,.28),rgba(124,58,237,.16));
-  box-shadow:0 0 0 1px rgba(168,85,247,.22),0 8px 22px rgba(124,58,237,.22);
+.select select:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 0 3px rgba(168,85,247,.1)}
+.select option{background:#0d0a15;color:var(--text)}
+.select::after{
+  content:"";position:absolute;right:16px;top:50%;width:8px;height:8px;
+  transform:translateY(-70%) rotate(45deg);
+  border-right:1.8px solid #a89ed0;border-bottom:1.8px solid #a89ed0;
+  pointer-events:none;
 }
 #keyBlock{margin-top:16px;animation:rise .24s ease-out}
 .lbl{display:block;font-size:12px;color:#c3b8e6;margin-bottom:7px;letter-spacing:.02em}
 .key-row{display:flex;gap:8px;flex-wrap:wrap}
-input[type=password],input[type=text],#systemInput{
+input[type=password],input[type=text],textarea{
   width:100%;padding:11px 13px;border-radius:12px;
   background:#0b0912;border:1px solid var(--line);outline:none;color:var(--text);
   transition:border-color .16s,box-shadow .16s;
 }
 input[type=password],input[type=text]{flex:1 1 220px;min-width:0;font-size:14px;letter-spacing:.02em}
-input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 0 3px rgba(168,85,247,.1)}
-#systemInput{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
+input:focus,textarea:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 0 3px rgba(168,85,247,.1)}
+textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 .status{margin:10px 0 0;font-size:12.5px;color:var(--muted);min-height:18px}
 .status.err{color:#ffb4c0}
 .status.ok{color:#b9a3ff}
@@ -234,13 +234,46 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
 .panel-foot{
   flex:0 0 auto;padding:12px 16px calc(14px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line-soft);background:rgba(7,6,11,.72);backdrop-filter:blur(12px);
-  display:flex;justify-content:flex-end;
 }
-.panel-foot .btn{min-width:150px}
 .panel-foot-inner{width:100%;max-width:720px;margin:0 auto;display:flex;justify-content:flex-end;align-items:center;gap:12px}
 .saved-note{font-size:12px;color:#8f89a6}
+.panel-foot .btn{min-width:150px}
 
-/* ---------- update banner ---------- */
+/* onglets */
+.tabs{
+  display:flex;gap:6px;padding:4px;border-radius:13px;
+  background:rgba(255,255,255,.03);border:1px solid var(--line-soft);
+}
+.tab{flex:1 1 0;padding:9px 8px;border-radius:9px;font-size:12.8px;color:#b4adcd;transition:.15s;white-space:nowrap}
+.tab:hover{color:#fff;background:rgba(168,85,247,.09)}
+.tab.active{
+  color:#fff;
+  background:linear-gradient(135deg,rgba(168,85,247,.3),rgba(124,58,237,.18));
+  box-shadow:inset 0 0 0 1px rgba(168,85,247,.3);
+}
+
+/* listes infos / mémoire */
+.list{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.item{
+  display:flex;gap:10px;align-items:flex-start;
+  padding:11px 12px;border-radius:12px;
+  background:rgba(255,255,255,.028);border:1px solid var(--line-soft);
+  font-size:13.5px;line-height:1.5;
+}
+.item .txt{flex:1;min-width:0;word-break:break-word;white-space:pre-wrap}
+.item .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto}
+.item .date{font-size:10.5px;color:#7d7699;white-space:nowrap}
+.del{
+  width:24px;height:24px;border-radius:8px;display:grid;place-items:center;
+  color:#9a92b8;font-size:15px;line-height:1;border:1px solid transparent;transition:.15s;
+}
+.del:hover{color:#ffb4c0;background:rgba(255,90,120,.12);border-color:rgba(255,90,120,.25)}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+#infoEditor{display:none;margin-top:14px}
+#infoEditor.open{display:block;animation:rise .22s ease-out}
+.row-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:9px}
+
+/* ---------- bandeau de mise à jour ---------- */
 #updateBanner{
   position:fixed;top:0;left:0;right:0;z-index:90;
   display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;
@@ -269,11 +302,12 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
 #toast.show{opacity:1;transform:translate(-50%,0)}
 
 @media (max-width:520px){
-  .brand small{max-width:40vw}
   .panel-head h1{font-size:15px}
   .bubble{font-size:14px}
   .empty .orb{width:88px;height:88px}
   .empty h1{font-size:23px}
+  .tab{font-size:12px;padding:8px 4px}
+  .key-row .btn{flex:1 1 100%}
 }
 </style>
 </head>
@@ -288,6 +322,10 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
 </div>
 
 <div id="scrim"></div>
+
+<button class="icon-btn" id="menuBtn" aria-label="Ouvrir le menu" aria-expanded="false">
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+</button>
 
 <aside id="drawer" aria-hidden="true" aria-label="Menu">
   <div class="drawer-top">
@@ -312,19 +350,6 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
   </button>
 </aside>
 
-<header>
-  <button class="icon-btn" id="menuBtn" aria-label="Ouvrir le menu" aria-expanded="false">
-    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-  </button>
-  <div class="brand">
-    <div class="ava" aria-hidden="true"></div>
-    <div>
-      <b>Nova</b>
-      <small id="modelBadge">Aucun modèle</small>
-    </div>
-  </div>
-</header>
-
 <main id="chat">
   <div class="empty" id="empty">
     <div class="orb" aria-hidden="true"></div>
@@ -344,7 +369,8 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
   <p class="hint">Entrée pour envoyer · Maj+Entrée pour un saut de ligne</p>
 </footer>
 
-<section id="panel" aria-hidden="true" aria-label="Paramètres">
+<!-- ===================== Paramètres ===================== -->
+<section id="panel" class="sheet" aria-hidden="true" aria-label="Paramètres">
   <div class="panel-head">
     <button class="icon-btn" id="panelBack" aria-label="Fermer">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
@@ -360,8 +386,10 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
 
       <section class="card">
         <h2>Service d'IA</h2>
-        <p class="sec-desc">Choisissez votre fournisseur, puis testez votre clé : Nova interroge tous les modèles du service et garde ceux qui répondent.</p>
-        <div class="chips" id="serviceChips"></div>
+        <p class="sec-desc">Choisissez votre fournisseur dans la liste, puis testez votre clé : Nova interroge tous les modèles du service et garde ceux qui répondent.</p>
+        <div class="select">
+          <select id="serviceSelect" aria-label="Service d'IA"></select>
+        </div>
 
         <div id="keyBlock" hidden>
           <label class="lbl" for="keyInput">Clé API <span id="keyFor"></span></label>
@@ -376,13 +404,9 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
       <section class="card" id="modelsCard" hidden>
         <h2>Modèle</h2>
         <p class="sec-desc" id="modelsDesc">Choisissez le modèle à utiliser.</p>
-        <div class="chips" id="modelChips"></div>
-      </section>
-
-      <section class="card" id="customCard">
-        <h2>Personnalisation</h2>
-        <p class="sec-desc">Instructions permanentes données à Nova : ton, langue, contexte…</p>
-        <textarea id="systemInput" rows="4" placeholder="Ex. Réponds toujours en français, de façon concise." spellcheck="false"></textarea>
+        <div class="select">
+          <select id="modelSelect" aria-label="Modèle d'IA"></select>
+        </div>
       </section>
 
     </div>
@@ -392,6 +416,74 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
     <div class="panel-foot-inner">
       <span class="saved-note" id="savedNote"></span>
       <button class="btn primary" id="saveBtn" disabled>Enregistrer</button>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Personnalisation ===================== -->
+<section id="customPanel" class="sheet" aria-hidden="true" aria-label="Personnalisation">
+  <div class="panel-head">
+    <button class="icon-btn" id="customBack" aria-label="Fermer">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
+    </button>
+    <div>
+      <h1>Personnalisation</h1>
+      <p>Apprenez à Nova qui vous êtes.</p>
+    </div>
+  </div>
+
+  <div class="panel-body">
+    <div class="panel-inner">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="style" role="tab">Réponse</button>
+        <button class="tab" data-tab="info" role="tab">Infos sur moi</button>
+        <button class="tab" data-tab="memory" role="tab">Mémoire</button>
+      </div>
+
+      <div id="tab-style">
+        <section class="card">
+          <h2>Façon de répondre</h2>
+          <p class="sec-desc">Dites à Nova comment vous parler : ton, longueur, langue, format…</p>
+          <textarea id="styleInput" rows="5" placeholder="Ex. Réponds en français, de façon directe et chaleureuse. Va droit au but, sans listes inutiles." spellcheck="false"></textarea>
+        </section>
+      </div>
+
+      <div id="tab-info" hidden>
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Infos sur moi</h2>
+              <p class="sec-desc" style="margin-bottom:0">Ce que vous ajoutez ici est connu de Nova dans toutes les conversations.</p>
+            </div>
+            <button class="btn sm" id="infoNewBtn">Ajouter une info</button>
+          </div>
+
+          <div id="infoEditor">
+            <textarea id="infoInput" rows="3" placeholder="Ex. Je m'appelle … , j'ai 24 ans, je vis à …" spellcheck="false"></textarea>
+            <div class="row-actions">
+              <button class="btn sm" id="infoCancel">Annuler</button>
+              <button class="btn primary sm" id="infoAdd">Ajouter</button>
+            </div>
+          </div>
+
+          <div class="list" id="infoList"></div>
+        </section>
+      </div>
+
+      <div id="tab-memory" hidden>
+        <section class="card">
+          <h2>Mémoire</h2>
+          <p class="sec-desc">Nova retient ce qui est durable : vos passions, vos projets, vos goûts. Ce qui est passager (un repas, une humeur du jour) reste dans la conversation et n'est pas enregistré. Une information qui revient dans plusieurs conversations est considérée comme importante.</p>
+          <div class="list" id="memoryList"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel-foot" id="styleFoot">
+    <div class="panel-foot-inner">
+      <span class="saved-note" id="styleNote"></span>
+      <button class="btn primary" id="styleSave" disabled>Enregistrer</button>
     </div>
   </div>
 </section>
@@ -408,7 +500,7 @@ input:focus,#systemInput:focus{border-color:rgba(168,85,247,.55);box-shadow:0 0 
 
 var VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '0.0.0';
 var OWNER = 'RxZen-EXP', REPO = 'AI-Chat', FILE = 'index.html', BRANCH = 'main';
-var K = { cfg:'nova:config', chats:'nova:chats', cur:'nova:current', self:'aichat:self' };
+var K = { cfg:'nova:config', chats:'nova:chats', cur:'nova:current', self:'aichat:self', mem:'nova:memory', me:'nova:me' };
 
 /* ---------- stockage ---------- */
 function lsGet(key, fb){
@@ -417,6 +509,7 @@ function lsGet(key, fb){
 function lsSet(key, val){
   try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
 }
+function uid(){ return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 
 /* ---------- versions ---------- */
 function parseVer(v){ return String(v).split('.').map(function(n){ return parseInt(n,10) || 0; }); }
@@ -439,6 +532,7 @@ function verGt(a,b){
 
 /* ---------- mise à jour : vérification automatique ---------- */
 var pendingUpdate = null;
+var banner = document.getElementById('updateBanner');
 function metaVersion(html){
   var m = String(html).match(/<meta\s+name=["']app-version["']\s+content=["']([^"']+)["']/i);
   return m ? m[1] : null;
@@ -457,7 +551,6 @@ async function fetchRemoteHtml(){
   if(!r2.ok) throw new Error('HTTP ' + r2.status);
   return await r2.text();
 }
-var banner = document.getElementById('updateBanner');
 function showUpdate(version, html){
   pendingUpdate = { version:version, html:html };
   document.getElementById('updateText').textContent = 'Mise à jour v' + version + ' disponible';
@@ -468,7 +561,7 @@ async function checkForUpdate(){
     var html = await fetchRemoteHtml();
     var v = metaVersion(html);
     if(v && verGt(v, VERSION)) showUpdate(v, html);
-  }catch(e){ /* silencieux : hors-ligne, etc. */ }
+  }catch(e){}
 }
 document.getElementById('installBtn').addEventListener('click', async function(){
   var btn = this;
@@ -490,41 +583,41 @@ document.getElementById('laterBtn').addEventListener('click', function(){
 
 /* ---------- services ---------- */
 var SERVICES = [
-  { id:'openai',     label:'OpenAI',        kind:'openai',    base:'https://api.openai.com/v1',                 list:'openai',
+  { id:'openai',     label:'OpenAI',         kind:'openai',    base:'https://api.openai.com/v1',                 list:'openai',
     models:['gpt-4o-mini','gpt-4.1-mini','gpt-4o','gpt-4.1','o4-mini','o3-mini'] },
-  { id:'anthropic',  label:'Anthropic',     kind:'anthropic', base:'https://api.anthropic.com/v1',              list:'anthropic',
+  { id:'anthropic',  label:'Anthropic',      kind:'anthropic', base:'https://api.anthropic.com/v1',              list:'anthropic',
     models:['claude-sonnet-4-5','claude-haiku-4-5','claude-3-7-sonnet-latest','claude-3-5-haiku-latest'] },
-  { id:'google',     label:'Google AI',     kind:'google',    base:'https://generativelanguage.googleapis.com/v1beta', list:'google',
+  { id:'google',     label:'Google AI',      kind:'google',    base:'https://generativelanguage.googleapis.com/v1beta', list:'google',
     models:['gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash','gemini-1.5-flash'] },
-  { id:'xai',        label:'xAI · Grok',    kind:'openai',    base:'https://api.x.ai/v1',                       list:'openai',
+  { id:'xai',        label:'xAI · Grok',     kind:'openai',    base:'https://api.x.ai/v1',                       list:'openai',
     models:['grok-3-mini','grok-3','grok-2-1212'] },
-  { id:'mistral',    label:'Mistral',       kind:'openai',    base:'https://api.mistral.ai/v1',                 list:'openai',
+  { id:'mistral',    label:'Mistral',        kind:'openai',    base:'https://api.mistral.ai/v1',                 list:'openai',
     models:['mistral-small-latest','mistral-large-latest','open-mistral-nemo','ministral-8b-latest'] },
-  { id:'groq',       label:'Groq',          kind:'openai',    base:'https://api.groq.com/openai/v1',            list:'openai',
+  { id:'groq',       label:'Groq',           kind:'openai',    base:'https://api.groq.com/openai/v1',            list:'openai',
     models:['llama-3.3-70b-versatile','llama-3.1-8b-instant','openai/gpt-oss-20b','qwen/qwen3-32b'] },
-  { id:'deepseek',   label:'DeepSeek',      kind:'openai',    base:'https://api.deepseek.com/v1',               list:'openai',
+  { id:'deepseek',   label:'DeepSeek',       kind:'openai',    base:'https://api.deepseek.com/v1',               list:'openai',
     models:['deepseek-chat','deepseek-reasoner'] },
-  { id:'openrouter', label:'OpenRouter',    kind:'openai',    base:'https://openrouter.ai/api/v1',              list:'openrouter',
+  { id:'openrouter', label:'OpenRouter',     kind:'openai',    base:'https://openrouter.ai/api/v1',              list:'openrouter',
     models:['openai/gpt-4o-mini','google/gemini-2.0-flash-001','anthropic/claude-3.5-haiku','meta-llama/llama-3.3-70b-instruct'] },
-  { id:'together',   label:'Together AI',   kind:'openai',    base:'https://api.together.xyz/v1',               list:'openai',
+  { id:'together',   label:'Together AI',    kind:'openai',    base:'https://api.together.xyz/v1',               list:'openai',
     models:['meta-llama/Llama-3.3-70B-Instruct-Turbo','mistralai/Mixtral-8x7B-Instruct-v0.1'] },
-  { id:'fireworks',  label:'Fireworks',     kind:'openai',    base:'https://api.fireworks.ai/inference/v1',     list:'openai',
+  { id:'fireworks',  label:'Fireworks',      kind:'openai',    base:'https://api.fireworks.ai/inference/v1',     list:'openai',
     models:['accounts/fireworks/models/llama-v3p3-70b-instruct'] },
-  { id:'cerebras',   label:'Cerebras',      kind:'openai',    base:'https://api.cerebras.ai/v1',                list:'openai',
+  { id:'cerebras',   label:'Cerebras',       kind:'openai',    base:'https://api.cerebras.ai/v1',                list:'openai',
     models:['llama-3.3-70b','llama3.1-8b'] },
-  { id:'perplexity', label:'Perplexity',    kind:'openai',    base:'https://api.perplexity.ai',                 list:'none',
+  { id:'perplexity', label:'Perplexity',     kind:'openai',    base:'https://api.perplexity.ai',                 list:'none',
     models:['sonar','sonar-pro','sonar-reasoning'] },
-  { id:'cohere',     label:'Cohere',        kind:'cohere',    base:'https://api.cohere.com',                    list:'cohere',
+  { id:'cohere',     label:'Cohere',         kind:'cohere',    base:'https://api.cohere.com',                    list:'cohere',
     models:['command-r-plus','command-r','command-a-03-2025'] },
-  { id:'moonshot',   label:'Moonshot · Kimi',kind:'openai',   base:'https://api.moonshot.ai/v1',                list:'openai',
+  { id:'moonshot',   label:'Moonshot · Kimi',kind:'openai',    base:'https://api.moonshot.ai/v1',                list:'openai',
     models:['moonshot-v1-8k','moonshot-v1-32k'] },
-  { id:'qwen',       label:'Qwen · Alibaba',kind:'openai',    base:'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', list:'openai',
+  { id:'qwen',       label:'Qwen · Alibaba', kind:'openai',    base:'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', list:'openai',
     models:['qwen-plus','qwen-turbo','qwen-max'] },
-  { id:'zai',        label:'Z.ai · GLM',    kind:'openai',    base:'https://api.z.ai/api/paas/v4',              list:'openai',
+  { id:'zai',        label:'Z.ai · GLM',     kind:'openai',    base:'https://api.z.ai/api/paas/v4',              list:'openai',
     models:['glm-4-plus','glm-4-flash','glm-4-air'] },
-  { id:'nvidia',     label:'NVIDIA NIM',    kind:'openai',    base:'https://integrate.api.nvidia.com/v1',       list:'openai',
+  { id:'nvidia',     label:'NVIDIA NIM',     kind:'openai',    base:'https://integrate.api.nvidia.com/v1',       list:'openai',
     models:['meta/llama-3.3-70b-instruct','mistralai/mistral-7b-instruct-v0.3'] },
-  { id:'github',     label:'GitHub Models', kind:'openai',    base:'https://models.inference.ai.azure.com',     list:'openai',
+  { id:'github',     label:'GitHub Models',  kind:'openai',    base:'https://models.inference.ai.azure.com',     list:'openai',
     models:['gpt-4o-mini','gpt-4o','Phi-3.5-mini-instruct'] }
 ];
 function svcById(id){ for(var i=0;i<SERVICES.length;i++){ if(SERVICES[i].id===id) return SERVICES[i]; } return null; }
@@ -643,7 +736,6 @@ async function probeModel(svc, key, model){
     return r.ok;
   }catch(e){ return false; }
 }
-
 async function poolProbe(svc, key, models, onTick){
   var results = new Array(models.length);
   var next = 0, done = 0, limit = 4;
@@ -661,25 +753,25 @@ async function poolProbe(svc, key, models, onTick){
   return results.filter(Boolean);
 }
 
-/* ----- conversation ----- */
-async function chatCall(svc, key, model, history, system){
+/* ---------- conversation ---------- */
+async function chatCall(svc, key, model, history, system, maxTokens){
   var headers = authHeaders(svc, key);
-  var url, body;
+  var url, body, max = maxTokens || 1200;
   if(svc.kind === 'anthropic'){
     url = svc.base + '/messages';
-    body = { model:model, max_tokens:1200, system:system,
+    body = { model:model, max_tokens:max, system:system,
       messages:history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content:m.content }; }) };
   }else if(svc.kind === 'google'){
     url = svc.base + '/' + model + ':generateContent';
     body = {
       systemInstruction: system ? { parts:[{ text:system }] } : undefined,
       contents: history.map(function(m){ return { role: m.role === 'assistant' ? 'model' : 'user', parts:[{ text:m.content }] }; }),
-      generationConfig:{ maxOutputTokens:1400 }
+      generationConfig:{ maxOutputTokens:max }
     };
   }else if(svc.kind === 'cohere'){
     url = svc.base + '/v2/chat';
     var cm = [{ role:'system', content:system }].concat(history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content:m.content }; }));
-    body = { model:model, messages:cm, max_tokens:1200 };
+    body = { model:model, messages:cm, max_tokens:max };
   }else{
     url = svc.base + '/chat/completions';
     body = { model:model, temperature:0.7, messages:[{ role:'system', content:system }].concat(history) };
@@ -709,11 +801,16 @@ if(!cfg.savedKeys) cfg.savedKeys = {};
 if(!cfg.models) cfg.models = {};
 var chats = lsGet(K.chats, []) || [];
 var currentId = lsGet(K.cur, null);
+var memory = lsGet(K.mem, []) || [];
+var aboutMe = lsGet(K.me, []) || [];
 function saveCfg(){ lsSet(K.cfg, cfg); }
 function saveChats(){ lsSet(K.chats, chats); lsSet(K.cur, currentId); }
-function uid(){ return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 function currentChat(){
   for(var i=0;i<chats.length;i++){ if(chats[i].id === currentId) return chats[i]; }
+  return null;
+}
+function chatById(id){
+  for(var i=0;i<chats.length;i++){ if(chats[i].id === id) return chats[i]; }
   return null;
 }
 
@@ -722,13 +819,15 @@ var $ = function(id){ return document.getElementById(id); };
 var menuBtn = $('menuBtn'), drawer = $('drawer'), scrim = $('scrim');
 var historyEl = $('history'), messagesEl = $('messages'), emptyEl = $('empty');
 var input = $('input'), sendBtn = $('sendBtn');
-var badge = $('modelBadge');
-var panel = $('panel'), panelBody = $('panelBody'), serviceChips = $('serviceChips');
-var keyBlock = $('keyBlock'), keyInput = $('keyInput'), keyFor = $('keyFor');
+var panel = $('panel'), panelBody = $('panelBody');
+var serviceSelect = $('serviceSelect'), keyBlock = $('keyBlock'), keyInput = $('keyInput'), keyFor = $('keyFor');
 var testBtn = $('testBtn'), testStatus = $('testStatus');
-var modelsCard = $('modelsCard'), modelChips = $('modelChips'), modelsDesc = $('modelsDesc');
-var customCard = $('customCard'), systemInput = $('systemInput');
+var modelsCard = $('modelsCard'), modelSelect = $('modelSelect'), modelsDesc = $('modelsDesc');
 var saveBtn = $('saveBtn'), savedNote = $('savedNote');
+var customPanel = $('customPanel');
+var styleInput = $('styleInput'), styleSave = $('styleSave'), styleNote = $('styleNote'), styleFoot = $('styleFoot');
+var infoList = $('infoList'), infoEditor = $('infoEditor'), infoInput = $('infoInput');
+var memoryList = $('memoryList');
 var toastEl = $('toast'), toastTimer = null;
 
 function toast(msg){
@@ -750,8 +849,7 @@ function closeDrawer(){
   drawer.setAttribute('aria-hidden','true');
   menuBtn.setAttribute('aria-expanded','false');
 }
-menuBtn.addEventListener('click', function(){ openDrawer(); });
-$('customBtn').addEventListener('click', function(){ openDrawer(); });
+menuBtn.addEventListener('click', openDrawer);
 scrim.addEventListener('click', closeDrawer);
 $('newChatBtn').addEventListener('click', function(){
   currentId = null;
@@ -761,9 +859,10 @@ $('newChatBtn').addEventListener('click', function(){
   renderHistory();
   input.focus();
 });
-$('settingsBtn').addEventListener('click', function(){ closeDrawer(); openPanel('settings'); });
+$('settingsBtn').addEventListener('click', function(){ closeDrawer(); openPanel(); });
+$('customBtn').addEventListener('click', function(){ closeDrawer(); openCustom('style'); });
 
-/* ---------- rendu de l'historique ---------- */
+/* ---------- historique ---------- */
 function renderHistory(){
   var list = chats.filter(function(c){ return c.messages && c.messages.length; })
                   .sort(function(a,b){ return (b.updatedAt||0) - (a.updatedAt||0); });
@@ -791,18 +890,13 @@ function renderHistory(){
   });
 }
 
-/* ---------- rendu du chat ---------- */
+/* ---------- chat ---------- */
 function renderChat(){
   var chat = currentChat();
   messagesEl.innerHTML = '';
-  if(!chat || !chat.messages.length){
-    emptyEl.style.display = '';
-    return;
-  }
+  if(!chat || !chat.messages.length){ emptyEl.style.display = ''; return; }
   emptyEl.style.display = 'none';
-  chat.messages.forEach(function(m){
-    messagesEl.appendChild(messageNode(m.role, m.content, m.error));
-  });
+  chat.messages.forEach(function(m){ messagesEl.appendChild(messageNode(m.role, m.content, m.error)); });
   scrollToBottom();
 }
 function messageNode(role, text, isError){
@@ -836,25 +930,101 @@ function scrollToBottom(){
   main.scrollTop = main.scrollHeight;
 }
 
-/* ---------- envoi ---------- */
-function systemPrompt(){
-  var base = "Tu es Nova, une assistante IA chaleureuse, précise et utile. Réponds dans la langue de l'utilisateur, avec un ton naturel et concis.";
-  if(cfg.system && cfg.system.trim()) base += "\n\nInstructions de l'utilisateur : " + cfg.system.trim();
-  return base;
+/* ---------- mémoire ---------- */
+function normalize(s){
+  return String(s).toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9 ]/g,' ')
+    .replace(/\s+/g,' ').trim();
 }
+function remember(text){
+  text = String(text || '').trim().replace(/\s+/g,' ');
+  if(!text) return false;
+  var n = normalize(text);
+  if(!n) return false;
+  var exists = memory.some(function(m){ return normalize(m.text) === n; });
+  if(exists) return false;
+  memory.unshift({ id: uid(), text: text, at: Date.now() });
+  lsSet(K.mem, memory);
+  return true;
+}
+var LEARN_SYSTEM =
+  "Tu analyses un echange entre un utilisateur et son assistante Nova. " +
+  "Tu extrais uniquement les informations personnelles DURABLES et utiles sur l'utilisateur : gouts, passions, metier, projets, objectifs, situation, preferences, relations. " +
+  "Ignore tout ce qui est temporaire ou anecdotique : repas, humeur du jour, meteo, tache ponctuelle, petite question. " +
+  "Formule chaque information en 2 a 6 mots, du point de vue de Nova, par exemple \"aime faire de la musique\". " +
+  "Reponds uniquement par un JSON de la forme {\"durable\":[\"...\"],\"temporary\":[\"...\"]}, sans texte autour. " +
+  "Mets un maximum de 4 elements par liste, ou des listes vides.";
+
+async function learnFromTurn(chatId, svc, key, model, userText, reply){
+  try{
+    var raw = await chatCall(svc, key, model, [{ role:'user', content:'Utilisateur : ' + userText + '\nNova : ' + reply }], LEARN_SYSTEM, 300);
+    var clean = raw.replace(/```json/gi,'').replace(/```/g,'');
+    var m = clean.match(/\{[\s\S]*\}/);
+    if(!m) return;
+    var data = JSON.parse(m[0]);
+    var durable = Array.isArray(data.durable) ? data.durable : [];
+    var temporary = Array.isArray(data.temporary) ? data.temporary : [];
+    var chat = chatById(chatId);
+    if(!chat) return;
+    if(!chat.topics) chat.topics = [];
+    var changed = false;
+
+    function addTopic(t){
+      t = String(t || '').trim().replace(/\s+/g,' ').slice(0,140);
+      if(!t) return;
+      var n = normalize(t);
+      if(!n) return;
+      var known = chat.topics.some(function(x){ return x.k === n; });
+      if(!known) chat.topics.push({ k:n, t:t });
+    }
+    durable.forEach(function(t){ addTopic(t); if(remember(t)) changed = true; });
+    temporary.forEach(addTopic);
+
+    // une information qui revient dans plusieurs conversations devient importante
+    var counts = {}, labels = {};
+    chats.forEach(function(c){
+      (c.topics || []).forEach(function(x){
+        counts[x.k] = (counts[x.k] || 0) + 1;
+        if(!labels[x.k]) labels[x.k] = x.t;
+      });
+    });
+    Object.keys(counts).forEach(function(k){
+      if(counts[k] >= 3){ if(remember(labels[k])) changed = true; }
+    });
+
+    saveChats();
+    if(changed && customPanel.classList.contains('open')) renderMemory();
+  }catch(e){ /* extraction silencieuse */ }
+}
+
+/* ---------- prompt système ---------- */
+function systemPrompt(){
+  var parts = ["Tu es Nova, une assistante IA chaleureuse, précise et utile. Réponds dans la langue de l'utilisateur, avec un ton naturel et concis."];
+  if(cfg.system && cfg.system.trim()) parts.push("Instructions de l'utilisateur sur ta façon de répondre :\n" + cfg.system.trim());
+  if(aboutMe.length){
+    parts.push("Informations que l'utilisateur a données sur lui :\n- " + aboutMe.slice(0,40).map(function(i){ return i.text; }).join('\n- '));
+  }
+  if(memory.length){
+    parts.push("Mémoire de long terme (informations durables retenues sur l'utilisateur) :\n- " + memory.slice(0,50).map(function(i){ return i.text; }).join('\n- '));
+  }
+  return parts.join('\n\n');
+}
+
+/* ---------- envoi ---------- */
 async function sendMessage(){
   var text = input.value.trim();
   if(!text) return;
   var svc = svcById(cfg.service);
   var key = cfg.savedKeys[cfg.service] || cfg.key || '';
   if(!svc || !cfg.model || !key){
-    openPanel('settings');
+    openPanel();
     toast('Choisissez un service et un modèle dans les paramètres.');
     return;
   }
   var chat = currentChat();
   if(!chat){
-    chat = { id: uid(), title: text.slice(0, 70), messages: [], updatedAt: Date.now() };
+    chat = { id: uid(), title: text.slice(0, 70), messages: [], updatedAt: Date.now(), topics: [] };
     chats.push(chat);
     currentId = chat.id;
   }
@@ -878,6 +1048,9 @@ async function sendMessage(){
   try{
     var reply = await chatCall(svc, key, cfg.model, history, systemPrompt());
     chat.messages.push({ role:'assistant', content: reply });
+    saveChats();
+    renderChat();
+    learnFromTurn(chat.id, svc, key, cfg.model, text, reply);
   }catch(e){
     chat.messages.push({ role:'assistant', content:"Erreur : " + (e.message || 'requête échouée'), error:true });
   }finally{
@@ -903,62 +1076,46 @@ function updateSendState(){
 }
 input.addEventListener('input', function(){ resizeInput(); updateSendState(); });
 
-/* ---------- panneau paramètres ---------- */
+/* ============================================================
+   Paramètres
+   ============================================================ */
 var draft = null;
 function keyForService(id){ return (cfg.savedKeys && cfg.savedKeys[id]) || ''; }
-function openPanel(focus){
-  draft = {
-    service: cfg.service || '',
-    key: keyForService(cfg.service),
-    model: cfg.model || '',
-    system: cfg.system || '',
-    models: (cfg.models && cfg.models[cfg.service]) ? cfg.models[cfg.service].slice() : []
-  };
-  panel.classList.add('open');
-  panel.setAttribute('aria-hidden','false');
-  renderServices();
-  renderServiceDetail();
-  renderModels();
-  systemInput.value = draft.system;
-  testStatus.textContent = '';
-  testStatus.className = 'status';
-  updateDirty();
-  savedNote.textContent = '';
-  panelBody.scrollTop = 0;
-  if(focus === 'custom'){
-    setTimeout(function(){ customCard.scrollIntoView({ block:'center', behavior:'smooth' }); }, 140);
-  }
-  setTimeout(function(){ if(!draft.service) serviceChips.querySelector('.chip')?.focus?.(); }, 60);
-}
-function closePanel(){
-  panel.classList.remove('open');
-  panel.setAttribute('aria-hidden','true');
-}
-$('panelBack').addEventListener('click', closePanel);
 
-function renderServices(){
-  serviceChips.innerHTML = '';
+function fillServiceSelect(){
+  serviceSelect.innerHTML = '';
+  var ph = document.createElement('option');
+  ph.value = ''; ph.textContent = 'Choisir un service…';
+  serviceSelect.appendChild(ph);
   SERVICES.forEach(function(s){
-    var b = document.createElement('button');
-    b.className = 'chip';
-    b.type = 'button';
-    b.textContent = s.label;
-    b.setAttribute('aria-pressed', draft.service === s.id ? 'true' : 'false');
-    b.addEventListener('click', function(){
-      draft.service = s.id;
-      draft.key = keyForService(s.id);
-      draft.models = (cfg.models && cfg.models[s.id]) ? cfg.models[s.id].slice() : [];
-      if(draft.model && draft.models.length && draft.models.indexOf(draft.model) === -1) draft.model = '';
-      if(cfg.model && cfg.service !== s.id) draft.model = '';
-      renderServices();
-      renderServiceDetail();
-      renderModels();
-      updateDirty();
-      testStatus.textContent = '';
-      testStatus.className = 'status';
-    });
-    serviceChips.appendChild(b);
+    var o = document.createElement('option');
+    o.value = s.id; o.textContent = s.label;
+    serviceSelect.appendChild(o);
   });
+  serviceSelect.value = draft.service || '';
+}
+function fillModelSelect(){
+  var list = draft.models || [];
+  if(!list.length){ modelsCard.hidden = true; modelSelect.innerHTML = ''; return; }
+  modelsCard.hidden = false;
+  modelsDesc.textContent = list.length + ' modèle' + (list.length > 1 ? 's' : '') + ' disponible' + (list.length > 1 ? 's' : '') + '. Choisissez celui à utiliser.';
+  modelSelect.innerHTML = '';
+  var ph = document.createElement('option');
+  ph.value = ''; ph.textContent = 'Choisir un modèle…';
+  modelSelect.appendChild(ph);
+  var seen = {};
+  list.forEach(function(m){
+    seen[m] = true;
+    var o = document.createElement('option');
+    o.value = m; o.textContent = m;
+    modelSelect.appendChild(o);
+  });
+  if(draft.model && !seen[draft.model]){
+    var o2 = document.createElement('option');
+    o2.value = draft.model; o2.textContent = draft.model;
+    modelSelect.appendChild(o2);
+  }
+  modelSelect.value = draft.model || '';
 }
 function renderServiceDetail(){
   if(!draft.service){ keyBlock.hidden = true; return; }
@@ -971,33 +1128,11 @@ function renderServiceDetail(){
   void keyBlock.offsetWidth;
   keyBlock.style.animation = '';
 }
-function renderModels(){
-  var list = draft.models || [];
-  if(!list.length){ modelsCard.hidden = true; modelChips.innerHTML = ''; return; }
-  modelsCard.hidden = false;
-  modelsDesc.textContent = list.length + ' modèle' + (list.length > 1 ? 's' : '') + ' disponible' + (list.length > 1 ? 's' : '') + '. Choisissez celui à utiliser.';
-  modelChips.innerHTML = '';
-  list.forEach(function(m){
-    var b = document.createElement('button');
-    b.className = 'chip';
-    b.type = 'button';
-    b.textContent = m;
-    b.title = m;
-    b.setAttribute('aria-pressed', draft.model === m ? 'true' : 'false');
-    b.addEventListener('click', function(){
-      draft.model = m;
-      renderModels();
-      updateDirty();
-    });
-    modelChips.appendChild(b);
-  });
-}
 function isDirty(){
   if(!draft) return false;
   if(draft.service !== (cfg.service || '')) return true;
   if(draft.key !== keyForService(draft.service)) return true;
   if(draft.model !== (cfg.model || '')) return true;
-  if(draft.system !== (cfg.system || '')) return true;
   return false;
 }
 function updateDirty(){
@@ -1005,8 +1140,48 @@ function updateDirty(){
   saveBtn.disabled = !d;
   savedNote.textContent = d ? 'Modifications non enregistrées' : '';
 }
+function openPanel(){
+  draft = {
+    service: cfg.service || '',
+    key: keyForService(cfg.service),
+    model: cfg.model || '',
+    models: (cfg.models && cfg.models[cfg.service]) ? cfg.models[cfg.service].slice() : []
+  };
+  panel.classList.add('open');
+  panel.setAttribute('aria-hidden','false');
+  fillServiceSelect();
+  renderServiceDetail();
+  fillModelSelect();
+  testStatus.textContent = '';
+  testStatus.className = 'status';
+  savedNote.textContent = '';
+  updateDirty();
+  panelBody.scrollTop = 0;
+}
+function closePanel(){
+  panel.classList.remove('open');
+  panel.setAttribute('aria-hidden','true');
+}
+$('panelBack').addEventListener('click', closePanel);
+
+serviceSelect.addEventListener('change', function(){
+  draft.service = serviceSelect.value;
+  draft.key = keyForService(draft.service);
+  draft.models = (cfg.models && cfg.models[draft.service]) ? cfg.models[draft.service].slice() : [];
+  if(cfg.service !== draft.service) draft.model = '';
+  else draft.model = cfg.model || '';
+  if(draft.model && draft.models.length && draft.models.indexOf(draft.model) === -1) draft.model = '';
+  renderServiceDetail();
+  fillModelSelect();
+  testStatus.textContent = '';
+  testStatus.className = 'status';
+  updateDirty();
+});
+modelSelect.addEventListener('change', function(){
+  draft.model = modelSelect.value;
+  updateDirty();
+});
 keyInput.addEventListener('input', function(){ draft.key = keyInput.value.trim(); updateDirty(); });
-systemInput.addEventListener('input', function(){ draft.system = systemInput.value; updateDirty(); });
 
 testBtn.addEventListener('click', async function(){
   if(!draft.service) return;
@@ -1023,12 +1198,11 @@ testBtn.addEventListener('click', async function(){
       testStatus.textContent = 'Test des modèles… ' + done + '/' + total;
     });
     draft.models = found;
-    draft.model = found.indexOf(draft.model) !== -1 ? draft.model : '';
-    renderModels();
+    if(found.indexOf(draft.model) === -1) draft.model = '';
+    fillModelSelect();
     if(found.length){
       testStatus.textContent = found.length + ' modèle' + (found.length > 1 ? 's' : '') + ' ont répondu. Choisissez-en un.';
       testStatus.className = 'status ok';
-      modelsCard.hidden = false;
       modelsCard.scrollIntoView({ block:'nearest', behavior:'smooth' });
     }else{
       testStatus.textContent = "Aucun modèle n'a répondu. Vérifiez la clé (ou les appels navigateur bloqués par le service).";
@@ -1047,38 +1221,169 @@ saveBtn.addEventListener('click', function(){
   cfg.service = draft.service;
   cfg.key = draft.key;
   cfg.model = draft.model;
-  cfg.system = draft.system;
   if(draft.service) cfg.savedKeys[draft.service] = draft.key;
   if(draft.service && draft.models && draft.models.length) cfg.models[draft.service] = draft.models.slice();
   saveCfg();
-  updateHeader();
   updateDirty();
   savedNote.textContent = 'Enregistré';
   toast('Paramètres enregistrés');
-  setTimeout(function(){ closePanel(); }, 380);
+  setTimeout(closePanel, 380);
 });
 
-function updateHeader(){
-  var svc = svcById(cfg.service);
-  if(cfg.model){
-    var short = cfg.model.split('/').pop();
-    badge.textContent = short + (svc ? ' · ' + svc.label : '');
-  }else{
-    badge.textContent = 'Aucun modèle';
+/* ============================================================
+   Personnalisation
+   ============================================================ */
+var styleDraft = '';
+function setTab(name){
+  ['style','info','memory'].forEach(function(t){
+    var el = $('tab-' + t);
+    if(el) el.hidden = (t !== name);
+  });
+  var tabs = customPanel.querySelectorAll('[data-tab]');
+  for(var i=0;i<tabs.length;i++){
+    tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === name);
   }
-  badge.title = cfg.model || '';
+  styleFoot.hidden = (name !== 'style');
+}
+function openCustom(tab){
+  styleDraft = cfg.system || '';
+  styleInput.value = styleDraft;
+  renderInfo();
+  renderMemory();
+  closeInfoEditor();
+  setTab(tab || 'style');
+  updateStyleDirty();
+  styleNote.textContent = '';
+  customPanel.classList.add('open');
+  customPanel.setAttribute('aria-hidden','false');
+}
+function closeCustom(){
+  customPanel.classList.remove('open');
+  customPanel.setAttribute('aria-hidden','true');
+}
+$('customBack').addEventListener('click', closeCustom);
+customPanel.querySelectorAll('[data-tab]').forEach(function(btn){
+  btn.addEventListener('click', function(){ setTab(btn.getAttribute('data-tab')); });
+});
+
+function updateStyleDirty(){
+  var d = (styleDraft || '') !== (cfg.system || '');
+  styleSave.disabled = !d;
+  if(d) styleNote.textContent = 'Modifications non enregistrées';
+  else if(styleNote.textContent === 'Modifications non enregistrées') styleNote.textContent = '';
+}
+styleInput.addEventListener('input', function(){ styleDraft = styleInput.value; updateStyleDirty(); });
+styleSave.addEventListener('click', function(){
+  cfg.system = styleDraft.trim();
+  saveCfg();
+  updateStyleDirty();
+  styleNote.textContent = 'Enregistré';
+  toast('Personnalisation enregistrée');
+  setTimeout(function(){ styleNote.textContent = ''; }, 2200);
+});
+
+/* ---------- infos sur moi ---------- */
+function fmtDate(ts){
+  try{
+    return new Date(ts).toLocaleDateString('fr-FR', { day:'numeric', month:'short' });
+  }catch(e){ return ''; }
+}
+function listRow(text, date, onDelete){
+  var row = document.createElement('div');
+  row.className = 'item';
+  var t = document.createElement('div');
+  t.className = 'txt';
+  t.textContent = text;
+  var side = document.createElement('div');
+  side.className = 'side';
+  if(date){
+    var d = document.createElement('span');
+    d.className = 'date';
+    d.textContent = date;
+    side.appendChild(d);
+  }
+  if(onDelete){
+    var del = document.createElement('button');
+    del.className = 'del';
+    del.type = 'button';
+    del.title = 'Supprimer';
+    del.setAttribute('aria-label','Supprimer');
+    del.textContent = '×';
+    del.addEventListener('click', onDelete);
+    side.appendChild(del);
+  }
+  row.appendChild(t);
+  row.appendChild(side);
+  return row;
+}
+function emptyRow(text){
+  var p = document.createElement('div');
+  p.className = 'hint-empty';
+  p.style.padding = '6px 2px';
+  p.textContent = text;
+  return p;
+}
+function renderInfo(){
+  infoList.innerHTML = '';
+  var list = aboutMe.slice().sort(function(a,b){ return (b.at||0) - (a.at||0); });
+  if(!list.length){
+    infoList.appendChild(emptyRow("Aucune info pour le moment. Ajoutez ce que Nova doit savoir de vous."));
+    return;
+  }
+  list.forEach(function(item){
+    infoList.appendChild(listRow(item.text, fmtDate(item.at), function(){
+      aboutMe = aboutMe.filter(function(x){ return x.id !== item.id; });
+      lsSet(K.me, aboutMe);
+      renderInfo();
+    }));
+  });
+}
+$('infoNewBtn').addEventListener('click', function(){
+  infoEditor.classList.add('open');
+  infoInput.value = '';
+  infoInput.focus();
+});
+function closeInfoEditor(){
+  infoEditor.classList.remove('open');
+  infoInput.value = '';
+}
+$('infoCancel').addEventListener('click', closeInfoEditor);
+$('infoAdd').addEventListener('click', function(){
+  var text = infoInput.value.trim();
+  if(!text){ infoInput.focus(); return; }
+  aboutMe.push({ id: uid(), text: text, at: Date.now() });
+  lsSet(K.me, aboutMe);
+  closeInfoEditor();
+  renderInfo();
+  toast('Info ajoutée');
+});
+
+/* ---------- mémoire ---------- */
+function renderMemory(){
+  memoryList.innerHTML = '';
+  if(!memory.length){
+    memoryList.appendChild(emptyRow("Nova n'a encore rien retenu. Discutez un peu : les goûts et les projets durables seront mémorisés, pas les détails passagers."));
+    return;
+  }
+  memory.slice().sort(function(a,b){ return (b.at||0) - (a.at||0); }).forEach(function(item){
+    memoryList.appendChild(listRow(item.text, fmtDate(item.at), function(){
+      memory = memory.filter(function(x){ return x.id !== item.id; });
+      lsSet(K.mem, memory);
+      renderMemory();
+    }));
+  });
 }
 
 /* ---------- clavier ---------- */
 document.addEventListener('keydown', function(e){
   if(e.key === 'Escape'){
     if(document.body.classList.contains('drawer-open')) closeDrawer();
+    else if(customPanel.classList.contains('open')) closeCustom();
     else if(panel.classList.contains('open')) closePanel();
   }
 });
 
 /* ---------- démarrage ---------- */
-updateHeader();
 renderChat();
 renderHistory();
 checkForUpdate();
