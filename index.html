@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.1.3">
+<meta name="app-version" content="1.1.4">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -164,6 +164,23 @@ footer{flex:0 0 auto;padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
 #sendBtn:hover{filter:brightness(1.08)}
 #sendBtn:active{transform:scale(.95)}
 #sendBtn:disabled{opacity:.35;box-shadow:none;cursor:not-allowed;transform:none}
+#micBtn{
+  width:38px;height:38px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);color:#cfc7e8;transition:.16s;
+}
+#micBtn:hover{border-color:rgba(168,85,247,.45);color:#fff}
+#micBtn:active{transform:scale(.95)}
+#micBtn.rec{
+  background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;border-color:transparent;
+  animation:micPulse 1.2s infinite;
+}
+@keyframes micPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}50%{box-shadow:0 0 0 9px rgba(239,68,68,0)}}
+.switch-row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:14px;font-size:13.5px;color:#e2dcf3;cursor:pointer}
+.switch{position:relative;flex:0 0 auto;width:46px;height:27px;border-radius:999px;background:rgba(255,255,255,.09);border:1px solid var(--line);transition:.2s}
+.switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.switch i{position:absolute;top:2px;left:2px;width:21px;height:21px;border-radius:50%;background:#b9b1d4;transition:.2s;pointer-events:none}
+.switch.on{background:linear-gradient(135deg,#a855f7,#7c3aed);border-color:transparent}
+.switch.on i{transform:translateX(19px);background:#fff}
 .hint{max-width:790px;margin:7px auto 0;text-align:center;font-size:11px;color:#6b6591}
 
 /* ---------- feuilles (paramètres / personnalisation) ---------- */
@@ -366,6 +383,9 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 <footer>
   <div class="field">
     <textarea id="input" rows="1" placeholder="Message à Nova…" spellcheck="false"></textarea>
+    <button id="micBtn" aria-label="Dicter un message" title="Dicter">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/></svg>
+    </button>
     <button id="sendBtn" aria-label="Envoyer" disabled>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
     </button>
@@ -411,6 +431,16 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         <div class="select">
           <select id="modelSelect" aria-label="Modèle d'IA"></select>
         </div>
+      </section>
+
+      <section class="card">
+        <h2>Voix</h2>
+        <p class="sec-desc">Dictez vos messages avec le micro, et faites lire les réponses de Nova.</p>
+        <label class="switch-row" for="speakToggle">
+          <span>Lire les réponses à voix haute</span>
+          <span class="switch" id="speakSwitch"><input type="checkbox" id="speakToggle"><i></i></span>
+        </label>
+        <p class="status" id="ttsNote"></p>
       </section>
 
     </div>
@@ -1002,7 +1032,7 @@ async function chatCall(svc, key, model, history, system, maxTokens, onRetry){
 }
 
 /* ---------- état ---------- */
-var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{} };
+var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false };
 var cfg = lsGet(K.cfg, null) || JSON.parse(JSON.stringify(defaultCfg));
 if(!cfg.savedKeys) cfg.savedKeys = {};
 if(!cfg.models) cfg.models = {};
@@ -1257,6 +1287,7 @@ async function sendMessage(){
   input.value = '';
   resizeInput();
   sendBtn.disabled = true;
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
   renderChat();
   renderHistory();
   saveChats();
@@ -1273,6 +1304,7 @@ async function sendMessage(){
     var reply = await chatCall(svc, key, cfg.model, history, systemPrompt(), 1200, function(attempt){
       if(attempt === 1 || attempt % 5 === 0) toast('Modèle surchargé — nouvelle tentative (' + attempt + ')');
     });
+    speakReply(reply);
     chat.messages.push({ role:'assistant', content: reply });
     saveChats();
     renderChat();
@@ -1289,7 +1321,13 @@ async function sendMessage(){
     updateSendState();
   }
 }
-sendBtn.addEventListener('click', sendMessage);
+/* Sur mobile (et encore plus en WebView), le premier appui sur un bouton sert
+   parfois à fermer le clavier : l'événement click n'arrive jamais. On traite
+   donc l'appui des le pointerdown et on empêche la perte de focus. */
+var lastSendTap = 0;
+function sendNow(){ lastSendTap = Date.now(); sendMessage(); }
+sendBtn.addEventListener('pointerdown', function(e){ e.preventDefault(); sendNow(); });
+sendBtn.addEventListener('click', function(){ if(Date.now() - lastSendTap < 800) return; sendNow(); });
 input.addEventListener('keydown', function(e){
   if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
 });
@@ -1379,6 +1417,172 @@ syncKeyboard();
 /* ============================================================
    Paramètres
    ============================================================ */
+/* ---------- dictée vocale + lecture des réponses ---------- */
+var micBtn = $('micBtn');
+var speakToggle = $('speakToggle'), speakSwitch = $('speakSwitch'), ttsNote = $('ttsNote');
+var dict = { recorder:null, stream:null, chunks:[], busy:false };
+
+function applySpeakToggle(){
+  var on = !!cfg.speak;
+  if(speakToggle) speakToggle.checked = on;
+  if(speakSwitch) speakSwitch.classList.toggle('on', on);
+  if(ttsNote) ttsNote.textContent = on ? "Nova lit ses réponses à voix haute." : "Nova répond uniquement à l’écrit.";
+}
+if(speakToggle){
+  speakToggle.addEventListener('change', function(){
+    cfg.speak = !!speakToggle.checked;
+    saveCfg();
+    if(!cfg.speak){ try{ speechSynthesis.cancel(); }catch(e){} }
+    applySpeakToggle();
+  });
+}
+applySpeakToggle();
+
+function speakReply(text){
+  if(!cfg.speak || !text) return;
+  if(!('speechSynthesis' in window)) return;
+  try{
+    speechSynthesis.cancel();
+    var clean = String(text)
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/[*_`#>]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1500);
+    if(!clean) return;
+    var u = new SpeechSynthesisUtterance(clean);
+    u.lang = /[àâçéèêëîïôùûüÿœ]/i.test(clean) ? 'fr-FR' : (navigator.language || 'fr-FR');
+    u.rate = 1; u.pitch = 1;
+    var voices = speechSynthesis.getVoices() || [];
+    for(var i=0;i<voices.length;i++){ if(/^fr/i.test(voices[i].lang)){ u.voice = voices[i]; break; } }
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+
+function blobToBase64(blob){
+  return new Promise(function(resolve, reject){
+    var fr = new FileReader();
+    fr.onload = function(){ resolve(String(fr.result).split(',')[1] || ''); };
+    fr.onerror = reject;
+    fr.readAsDataURL(blob);
+  });
+}
+function pickAudioMime(){
+  var list = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+  if(!window.MediaRecorder) return '';
+  for(var i=0;i<list.length;i++){ try{ if(MediaRecorder.isTypeSupported(list[i])) return list[i]; }catch(e){} }
+  return '';
+}
+function providerCanTranscribe(){
+  var svc = svcById(cfg.service);
+  return !!svc && (svc.kind === 'google' || svc.id === 'openai' || svc.id === 'groq');
+}
+async function transcribeBlob(blob){
+  var svc = svcById(cfg.service);
+  var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
+  if(!svc || !key) throw new Error("Choisissez d'abord un service et une clé dans les paramètres.");
+  if(svc.kind === 'google'){
+    var data = await blobToBase64(blob);
+    var body = { contents:[{ role:'user', parts:[
+      { inline_data:{ mime_type: blob.type || 'audio/webm', data: data } },
+      { text: "Transcris mot pour mot ce qui est dit, dans la langue d'origine, sans commentaire. Si l'audio est inaudible, renvoie une chaîne vide." }
+    ]}], generationConfig:{ maxOutputTokens:300, temperature:0 } };
+    var r = await req(geminiUrl(svc, cfg.model || 'gemini-2.5-flash', key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(body) }, 60000);
+    if(!r.ok) throw new Error(errMessage(r));
+    var j = r.json || {};
+    var cand = (j.candidates || [])[0] || {};
+    return (((cand.content || {}).parts) || []).map(function(p){ return p.text || ''; }).join('').trim();
+  }
+  var model = svc.id === 'groq' ? 'whisper-large-v3-turbo' : 'whisper-1';
+  var fd = new FormData();
+  fd.append('file', blob, /mp4/.test(blob.type) ? 'dictee.m4a' : 'dictee.webm');
+  fd.append('model', model);
+  fd.append('language', 'fr');
+  var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 60000);
+  if(!rr.ok) throw new Error(errMessage(rr));
+  return String((rr.json || {}).text || '').trim();
+}
+function recognitionOnce(){
+  return new Promise(function(resolve, reject){
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!SR) return reject(new Error("La dictée n'est pas disponible avec ce service. Choisissez OpenAI, Groq ou Google AI."));
+    var rec = new SR();
+    rec.lang = 'fr-FR'; rec.interimResults = false; rec.maxAlternatives = 1; rec.continuous = false;
+    var got = false;
+    rec.onresult = function(ev){
+      got = true;
+      var alt = (ev.results && ev.results[0] && ev.results[0][0]) || {};
+      resolve(String(alt.transcript || '').trim());
+    };
+    rec.onerror = function(ev){ if(!got) reject(new Error('Dictée impossible (' + ((ev && ev.error) || 'erreur') + ').')); };
+    rec.onend = function(){ if(!got) resolve(''); };
+    try{ rec.start(); }catch(e){ reject(e); }
+  });
+}
+function stopMicStream(){
+  try{ if(dict.stream) dict.stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+  dict.stream = null;
+}
+function putTranscript(text){
+  text = String(text || '').trim();
+  dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); stopMicStream();
+  if(!text){ toast("Je n'ai rien entendu."); return; }
+  input.value = input.value.trim() ? (input.value.replace(/\s+$/, '') + ' ' + text) : text;
+  resizeInput(); updateSendState(); input.focus();
+}
+async function startDictation(){
+  if(dict.busy) return;
+  var svc = svcById(cfg.service);
+  var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
+  if(!svc || !key){ openPanel(); toast("Choisissez d'abord un service et une clé."); return; }
+  dict.busy = true;
+  if(micBtn) micBtn.classList.add('rec');
+  if(!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    try{ putTranscript(await recognitionOnce()); }
+    catch(e){ dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); toast(e.message || 'Dictée impossible.'); }
+    return;
+  }
+  try{
+    dict.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    var mime = pickAudioMime();
+    var mr = new MediaRecorder(dict.stream, mime ? { mimeType: mime } : undefined);
+    dict.recorder = mr; dict.chunks = [];
+    mr.ondataavailable = function(e){ if(e.data && e.data.size) dict.chunks.push(e.data); };
+    mr.onstop = async function(){
+      var blob = new Blob(dict.chunks, { type: mr.mimeType || 'audio/webm' });
+      stopMicStream();
+      if(blob.size < 1500){ dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); toast("Rien d'enregistré."); return; }
+      toast('Transcription…');
+      try{
+        var text = '';
+        if(providerCanTranscribe()){
+          try{ text = await transcribeBlob(blob); }catch(e){ text = await recognitionOnce(); }
+        }else{
+          text = await recognitionOnce();
+        }
+        putTranscript(text);
+      }catch(e){
+        dict.busy = false; if(micBtn) micBtn.classList.remove('rec');
+        toast(e.message || 'Dictée impossible.');
+      }
+    };
+    mr.start();
+  }catch(e){
+    dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); stopMicStream();
+    toast('Micro indisponible : ' + (e.message || 'autorisation refusée') + '.');
+  }
+}
+function stopDictation(){
+  try{ if(dict.recorder && dict.recorder.state !== 'inactive') dict.recorder.stop(); }catch(e){}
+}
+if(micBtn){
+  micBtn.addEventListener('pointerdown', function(e){
+    e.preventDefault();
+    if(dict.busy && dict.recorder){ stopDictation(); }
+    else if(!dict.busy){ startDictation(); }
+  });
+}
+
 var draft = null;
 function keyForService(id){ return (cfg.savedKeys && cfg.savedKeys[id]) || ''; }
 
@@ -1456,6 +1660,7 @@ function openPanel(){
   testStatus.className = 'status';
   savedNote.textContent = '';
   updateDirty();
+  applySpeakToggle();
   panelBody.scrollTop = 0;
 }
 function closePanel(){
