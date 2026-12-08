@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.1">
+<meta name="app-version" content="1.2.2">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -144,6 +144,14 @@ main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:66px 1
 }
 .msg-btn:hover{color:#fff;border-color:rgba(168,85,247,.45);background:rgba(168,85,247,.1)}
 .msg-btn:disabled{opacity:.5}
+.act-card{flex-basis:100%;margin:2px 0 0 42px;display:flex;flex-direction:column;gap:6px}
+.act-row{display:flex;align-items:center;gap:8px;background:rgba(168,85,247,.09);border:1px solid rgba(168,85,247,.24);border-radius:12px;padding:8px 10px;font-size:12.5px;line-height:1.35}
+.act-name{font-weight:600;color:#e9e4fb;white-space:nowrap}
+.act-note{flex:1;color:var(--muted);word-break:break-word}
+.act-chip{font-size:10.5px;padding:2px 7px;border-radius:999px;white-space:nowrap}
+.act-chip.ok{background:rgba(52,211,153,.16);color:#6ee7b7}
+.act-chip.tap{background:rgba(251,191,36,.16);color:#fcd34d}
+.act-chip.no{background:rgba(248,113,113,.16);color:#fca5a5}
 .typing{display:flex;gap:5px;padding:14px 16px}
 .typing i{width:6px;height:6px;border-radius:50%;background:var(--violet);opacity:.35;animation:blink 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.18s}
@@ -470,6 +478,17 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
         <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
         <p class="sec-desc" style="margin-top:8px">OpenAI ou Groq (Whisper) transcrivent bien mieux que Google AI. Google reformule souvent les phrases.</p>
+      </section>
+
+      <section class="card">
+        <h2>Agent</h2>
+        <p class="sec-desc">Nova prépare vos SMS, vos messages WhatsApp, vos appels, vos itinéraires, vos fichiers. Elle ouvre le magasin d'applis et les réglages du téléphone.</p>
+        <label class="switch-row" for="agentToggle">
+          <span>Autoriser Nova à agir</span>
+          <span class="switch" id="agentSwitch"><input type="checkbox" id="agentToggle"><i></i></span>
+        </label>
+        <p class="status" id="agentNote"></p>
+        <p class="sec-desc" style="margin-top:10px">Une action qui envoie quelque chose (SMS, WhatsApp) ouvre l'appli avec le message déjà écrit : vous appuyez sur Envoyer. Une appli ne peut pas envoyer à votre place sans le pont natif.</p>
       </section>
 
     </div>
@@ -1061,7 +1080,7 @@ async function chatCall(svc, key, model, history, system, maxTokens, onRetry){
 }
 
 /* ---------- état ---------- */
-var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false };
+var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false, agent:true };
 var cfg = lsGet(K.cfg, null) || JSON.parse(JSON.stringify(defaultCfg));
 if(!cfg.savedKeys) cfg.savedKeys = {};
 if(!cfg.models) cfg.models = {};
@@ -1162,10 +1181,10 @@ function renderChat(){
   messagesEl.innerHTML = '';
   if(!chat || !chat.messages.length){ emptyEl.style.display = ''; return; }
   emptyEl.style.display = 'none';
-  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i)); });
+  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i, m.acts)); });
   scrollToBottom();
 }
-function messageNode(role, text, isError, idx){
+function messageNode(role, text, isError, idx, actList){
   var row = document.createElement('div');
   row.className = 'msg ' + (role === 'user' ? 'user' : 'bot') + (role === 'user' ? '' : ' with-actions');
   if(role !== 'user'){
@@ -1183,8 +1202,28 @@ function messageNode(role, text, isError, idx){
     acts.innerHTML = '<button class="msg-btn" data-act="rephrase" data-i="' + idx + '">Reformuler</button>' +
                      '<button class="msg-btn" data-act="speak" data-i="' + idx + '">Lire</button>';
     row.appendChild(acts);
+    if(Array.isArray(actList) && actList.length) row.appendChild(actionCard(actList));
   }
   return row;
+}
+function actionCard(list){
+  var card = document.createElement('div');
+  card.className = 'act-card';
+  list.forEach(function(a){
+    var row = document.createElement('div');
+    row.className = 'act-row';
+    var name = document.createElement('span'); name.className = 'act-name';
+    name.textContent = a.label || AGENT_LABEL[a.action] || 'Action';
+    var note = document.createElement('span'); note.className = 'act-note';
+    note.textContent = a.note || '';
+    var chip = document.createElement('span');
+    var st = a.status || 'no';
+    chip.className = 'act-chip ' + (st === 'ok' ? 'ok' : st === 'tap' ? 'tap' : 'no');
+    chip.textContent = st === 'ok' ? 'Fait' : st === 'tap' ? 'À valider' : 'Impossible';
+    row.appendChild(name); row.appendChild(note); row.appendChild(chip);
+    card.appendChild(row);
+  });
+  return card;
 }
 messagesEl.addEventListener('click', function(e){
   var btn = e.target && e.target.closest ? e.target.closest('.msg-btn') : null;
@@ -1294,11 +1333,12 @@ var APP_INFO = [
   "- Mise à jour : au lancement, l'appli lit la version publiée sur GitHub ; si elle est plus récente, un bandeau « Mise à jour vX disponible » propose Installer ou Plus tard. Installer remplace le document courant par le nouveau HTML et redémarre aussitôt l'application, sans recharger le fichier du téléphone.",
   "- Interface mobile : la barre de saisie reste au-dessus du clavier tactile, Entrée envoie, Maj+Entrée fait un saut de ligne, l'historique est conservé, Nova a un avatar rond violet.",
   "- Limites réelles : certains fournisseurs refusent les appels directs depuis un navigateur (CORS) et l'appli affiche alors l'erreur exacte du service ; quand un modèle est surchargé (429), l'appli relance la requête automatiquement jusqu'à ce qu'elle passe.",
-  "- Tu n'as accès ni au téléphone, ni aux fichiers, ni aux réglages système, ni à Internet : tu produis du texte à partir de la conversation. Si on te demande une action hors de ta portée, dis-le clairement et propose ce que l'appli permet réellement de faire.",
+  "- Quand le mode Agent est désactivé, tu n'as accès ni au téléphone, ni aux fichiers, ni aux réglages système, ni à Internet : tu produis du texte à partir de la conversation. Si on te demande une action hors de ta portée, dis-le clairement et propose ce que l'appli permet réellement de faire.",
   "- Ne prétends jamais avoir modifié l'appli, installé une mise à jour ou changé un réglage : ce sont des actions de l'utilisateur dans l'interface."
 ].join('\n');
 function systemPrompt(){
   var parts = ["Tu es Nova, une assistante IA chaleureuse, précise et utile. Réponds dans la langue de l'utilisateur, avec un ton naturel et concis.", APP_INFO];
+  parts.push(agentOn() ? AGENT_DOC : NO_AGENT_DOC);
   if(cfg.system && cfg.system.trim()) parts.push("Instructions de l'utilisateur sur ta façon de répondre :\n" + cfg.system.trim());
   if(aboutMe.length){
     parts.push("Informations que l'utilisateur a données sur lui :\n- " + aboutMe.slice(0,40).map(function(i){ return i.text; }).join('\n- '));
@@ -1345,13 +1385,25 @@ async function sendMessage(){
     .map(function(m){ return { role: m.role, content: m.content }; });
 
   try{
-    var reply = await chatCall(svc, key, cfg.model, history, systemPrompt(), 1200, function(attempt){
+    var raw = await chatCall(svc, key, cfg.model, history, systemPrompt(), 1200, function(attempt){
       if(attempt === 1 || attempt % 5 === 0) toast('Modèle surchargé — nouvelle tentative (' + attempt + ')');
     });
-    speakReply(reply);
-    chat.messages.push({ role:'assistant', content: reply });
+    var parsed = parseActions(raw);
+    var reply = parsed.text || 'Je m’en occupe.';
+    var msg = { role:'assistant', content: reply };
+    chat.messages.push(msg);
     saveChats();
     renderChat();
+    speakReply(reply);
+    if(agentOn() && parsed.actions.length){
+      executeActions(parsed.actions).then(function(res){
+        msg.acts = res;
+        saveChats(); renderChat();
+      }, function(){
+        msg.acts = [{ action:'?', label:'Action', status:'no', note:'L’action n’a pas pu être lancée.' }];
+        saveChats(); renderChat();
+      });
+    }
     learnFromTurn(chat.id, svc, key, cfg.model, text, reply);
   }catch(e){
     chat.messages.push({ role:'assistant', content:"Erreur : " + (e.message || 'requête échouée'), error:true });
@@ -1633,6 +1685,257 @@ async function rephraseMessage(idx, btn){
   }
 }
 
+/* ============================================================
+   Mode Agent : Nova agit sur le téléphone
+   ============================================================ */
+var AGENT_LABEL = {
+  sms:'SMS', call:'Appel', whatsapp:'WhatsApp', email:'E-mail', store:'Magasin',
+  package:'Appli', app:'Appli', launch:'Appli', maps:'Carte', navigate:'Itinéraire',
+  search:'Recherche', open:'Lien', share:'Partage', copy:'Copier', clipboard:'Presse-papiers',
+  location:'Position', contacts:'Contact', notify:'Notification', alarm:'Réveil',
+  calendar:'Agenda', file:'Fichier', settings:'Réglages'
+};
+var AGENT_DOC = [
+  "MODE AGENT — tu peux agir sur le téléphone de l'utilisateur. Tu ne te contentes pas de décrire : tu exécutes.",
+  "Actions disponibles (objet JSON avec \"action\" et ses champs) :",
+  "- sms {to, text} : ouvre l'appli SMS avec le message écrit.",
+  "- call {to} : lance un appel.",
+  "- whatsapp {to, text} : ouvre WhatsApp avec le message écrit.",
+  "- email {to, subject, body}.",
+  "- store {query} ou {package} : ouvre le magasin d'applis sur la fiche d'une appli.",
+  "- package {package, label} : lance une appli déjà installée (ex. com.whatsapp, com.android.chrome).",
+  "- maps {query} : cherche un lieu. navigate {lat, lng, label} : itinéraire.",
+  "- search {query} : recherche sur le web. open {url} : ouvre un lien.",
+  "- share {text} : menu de partage. copy {text} : copie. clipboard {} : lit le presse-papiers.",
+  "- location {} : position GPS. contacts {} : ouvre le carnet de contacts.",
+  "- notify {title, body}, alarm {hour, minute, label}, calendar {title, start, end}.",
+  "- file {filename, content} : crée un fichier et le télécharge.",
+  "- settings {page} : réglages Android (page = apps, wifi, bluetooth, display, sound, location, battery).",
+  "Quand tu agis : une phrase courte, puis un seul bloc :",
+  "```action\n[{\"action\":\"sms\",\"to\":\"Maman\",\"text\":\"Je rentre à 20h\"}]\n```",
+  "Règles : 3 actions maximum. N'invente jamais un numéro : si tu ne l'as pas, mets le nom du contact. Ne dis jamais que l'action est déjà faite : l'appli exécute et affiche le résultat, et parfois c'est à l'utilisateur d'appuyer sur Envoyer. Si la demande sort de cette liste, dis-le en une phrase et propose une alternative."
+].join('\n');
+var NO_AGENT_DOC = "Le mode Agent est désactivé. Tu ne peux pas agir sur le téléphone : tu réponds seulement par du texte. Si on te demande d'envoyer un message ou d'ouvrir une appli, dis que l'utilisateur doit activer le mode Agent dans les paramètres.";
+function agentOn(){ return cfg.agent !== false; }
+function nativeBridge(){
+  var names = ['NovaNative','AndroidBridge','Android','AppBridge','JSBridge','NativeBridge','NovaHost'];
+  for(var i=0;i<names.length;i++){
+    var b = window[names[i]];
+    if(b && typeof b.perform === 'function') return b;
+  }
+  if(window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') return window.ReactNativeWebView;
+  return null;
+}
+function bridgeCall(id, args){
+  var b = nativeBridge();
+  if(!b) return null;
+  try{
+    if(b === window.ReactNativeWebView){
+      b.postMessage(JSON.stringify({ type:'nova-action', action:id, args:args }));
+      return { status:'tap', note:'Action transmise à l’application.' };
+    }
+    var out = b.perform(id, JSON.stringify(args || {}));
+    if(out && typeof out === 'object') return out;
+    var s = String(out || '');
+    if(!s) return { status:'ok', note:'Action exécutée.' };
+    var j = null;
+    try{ j = JSON.parse(s); }catch(e){}
+    if(j) return { status:(j.ok === false ? 'no' : 'ok'), note:String(j.note || j.message || 'Fait.').slice(0,160) };
+    return { status:'ok', note:s.slice(0,160) };
+  }catch(e){
+    return { status:'no', note:'le pont natif a refusé : ' + (e.message || 'erreur') };
+  }
+}
+function openExternal(url){
+  try{
+    var a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ try{ a.remove(); }catch(e){} }, 1500);
+    return true;
+  }catch(e){ return false; }
+}
+function encArg(s){ return encodeURIComponent(String(s == null ? '' : s)); }
+function digitsOnly(s){ return String(s == null ? '' : s).replace(/[^\d+]/g, ''); }
+function oneLine(s, n){ return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n || 120); }
+
+async function runAction(a){
+  var id = String(a.action || a.id || a.name || '').toLowerCase();
+  var args = (a.args && typeof a.args === 'object') ? a.args : a;
+  var label = AGENT_LABEL[id] || 'Action';
+  var nat = bridgeCall(id, args);
+  if(nat) return { action:id, label:label, status:nat.status || 'ok', note:nat.note || 'Fait.' };
+  var to = args.to || args.number || args.contact || args.phone || args.name || '';
+  var body = args.text || args.body || args.message || args.content || '';
+  function res(status, note){ return { action:id, label:label, status:status, note:note }; }
+  switch(id){
+    case 'sms':
+      if(!to) return res('no', 'Il manque le destinataire.');
+      openExternal('sms:' + encArg(digitsOnly(to) || to) + '?body=' + encArg(body));
+      return res('tap', 'Message écrit pour ' + to + '. Appuyez sur Envoyer.');
+    case 'call':
+      if(!to) return res('no', 'Il manque le numéro.');
+      openExternal('tel:' + encArg(digitsOnly(to) || to));
+      return res('tap', 'Appel vers ' + to + '. Validez sur l’écran d’appel.');
+    case 'whatsapp':
+      if(!to) return res('no', 'Il manque le numéro WhatsApp.');
+      openExternal('https://wa.me/' + encArg(digitsOnly(to)) + (body ? '?text=' + encArg(body) : ''));
+      return res('tap', 'WhatsApp ouvert pour ' + to + '. Appuyez sur Envoyer.');
+    case 'email':
+      openExternal('mailto:' + encArg(to) + '?subject=' + encArg(args.subject || '') + '&body=' + encArg(body));
+      return res('tap', 'E-mail écrit' + (to ? ' pour ' + to : '') + '. Appuyez sur Envoyer.');
+    case 'store':
+      if(args.package) openExternal('market://details?id=' + encArg(args.package));
+      else openExternal('https://play.google.com/store/search?q=' + encArg(args.query || args.app || to) + '&c=apps');
+      return res('tap', 'Magasin ouvert. Appuyez sur Installer.');
+    case 'package': case 'app': case 'launch':
+      if(!args.package) return res('no', 'Il manque le nom du paquet de l’appli.');
+      openExternal('intent://#Intent;package=' + encArg(args.package) + ';end');
+      return res('tap', 'Ouverture de ' + (args.label || args.package) + '.');
+    case 'maps':
+      openExternal('https://www.google.com/maps/search/?api=1&query=' + encArg(args.query || to));
+      return res('tap', 'Carte ouverte sur ' + oneLine(args.query || to, 40) + '.');
+    case 'navigate':
+      if(!args.lat && !args.lng) return res('no', 'Il manque la destination.');
+      openExternal('geo:' + encArg(args.lat) + ',' + encArg(args.lng) + '?q=' + encArg(args.lat) + ',' + encArg(args.lng) + '%28' + encArg(args.label || 'Destination') + '%29');
+      return res('tap', 'Itinéraire prêt. Choisissez votre appli de cartes.');
+    case 'search':
+      openExternal('https://www.google.com/search?q=' + encArg(args.query || to));
+      return res('tap', 'Recherche ouverte.');
+    case 'open':
+      if(!args.url) return res('no', 'Il manque le lien.');
+      openExternal(args.url);
+      return res('tap', 'Lien ouvert : ' + oneLine(args.url, 50));
+    case 'share':
+      if(navigator.share){
+        try{ await navigator.share({ text: body || args.url || '' }); return res('ok', 'Partagé.'); }
+        catch(e){ if(/abort/i.test(String(e && e.name))) return res('no', 'Partage annulé.'); }
+      }
+      try{ await navigator.clipboard.writeText(body); return res('ok', 'Texte copié (partage indisponible).'); }catch(e){}
+      return res('no', 'Le partage n’est pas disponible ici.');
+    case 'copy':
+      try{ await navigator.clipboard.writeText(body || String(args.text || '')); return res('ok', 'Texte copié.'); }
+      catch(e){ return res('no', 'Copie refusée. Le presse-papiers demande la permission.'); }
+    case 'clipboard':
+      try{ var t = await navigator.clipboard.readText(); return res('ok', t ? ('Presse-papiers : ' + oneLine(t, 80)) : 'Presse-papiers vide.'); }
+      catch(e){ return res('no', 'Lecture du presse-papiers refusée.'); }
+    case 'location':
+      return await new Promise(function(done){
+        if(!navigator.geolocation) return done(res('no', 'La position n’est pas disponible.'));
+        navigator.geolocation.getCurrentPosition(function(p){
+          var la = p.coords.latitude.toFixed(5), lo = p.coords.longitude.toFixed(5);
+          done({ action:id, label:label, status:'ok', note:'Position : ' + la + ', ' + lo + ' — précision ' + Math.round(p.coords.accuracy) + ' m' });
+        }, function(){ done(res('no', 'Position refusée ou indisponible.')); }, { enableHighAccuracy:true, timeout:12000, maximumAge:60000 });
+      });
+    case 'contacts':
+      if(navigator.contacts && navigator.contacts.select){
+        try{ await navigator.contacts.select(['name','tel'], { multiple:false }); return res('ok', 'Carnet de contacts ouvert.'); }
+        catch(e){ if(/abort/i.test(String(e && e.name))) return res('no', 'Sélection annulée.'); }
+      }
+      openExternal('content://com.android.contacts/contacts');
+      return res('no', 'Le carnet de contacts n’est pas accessible depuis cette page.');
+    case 'notify':
+      try{
+        if(!('Notification' in window)) return res('no', 'Les notifications ne sont pas disponibles ici.');
+        var perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+        if(perm !== 'granted') return res('no', 'Notifications refusées.');
+        new Notification(args.title || 'Nova', { body: String(body || '') });
+        return res('ok', 'Notification envoyée.');
+      }catch(e){ return res('no', 'Notification impossible.'); }
+    case 'alarm':
+      var hh = parseInt(args.hour, 10), mm = parseInt(args.minute, 10);
+      if(isNaN(hh)) return res('no', 'Il manque l’heure du réveil.');
+      openExternal('intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=' + hh +
+        ';i.android.intent.extra.alarm.MINUTES=' + (isNaN(mm) ? 0 : mm) +
+        ';z.android.intent.extra.alarm.SKIP_UI=false;S.android.intent.extra.alarm.MESSAGE=' + encArg(args.label || 'Réveil') + ';end');
+      return res('tap', 'Réveil à ' + hh + 'h' + (isNaN(mm) ? '' : ('0' + mm).slice(-2)) + '. Validez dans l’appli Horloge.');
+    case 'calendar':
+      var d1 = args.start ? new Date(args.start) : new Date(Date.now() + 3600000);
+      if(isNaN(d1.getTime())) d1 = new Date(Date.now() + 3600000);
+      var d2 = args.end ? new Date(args.end) : new Date(d1.getTime() + 3600000);
+      if(isNaN(d2.getTime())) d2 = new Date(d1.getTime() + 3600000);
+      function stamp(d){ function p(n){ return (n < 10 ? '0' : '') + n; } return d.getFullYear() + p(d.getMonth()+1) + p(d.getDate()) + 'T' + p(d.getHours()) + p(d.getMinutes()) + '00'; }
+      openExternal('https://www.google.com/calendar/render?action=TEMPLATE&text=' + encArg(args.title || 'Rendez-vous') + '&dates=' + stamp(d1) + '/' + stamp(d2));
+      return res('tap', 'Agenda ouvert. Validez l’événement.');
+    case 'file':
+      try{
+        var name = String(args.filename || 'nova.txt');
+        var blob = new Blob([String(args.content || '')], { type:'text/plain;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var dl = document.createElement('a'); dl.href = url; dl.download = name;
+        document.body.appendChild(dl); dl.click(); dl.remove();
+        setTimeout(function(){ URL.revokeObjectURL(url); }, 8000);
+        return res('ok', 'Fichier ' + name + ' créé dans les téléchargements.');
+      }catch(e){ return res('no', 'Fichier impossible à créer.'); }
+    case 'settings':
+      var pages = { apps:'APPLICATION_SETTINGS', wifi:'WIFI_SETTINGS', bluetooth:'BLUETOOTH_SETTINGS', display:'DISPLAY_SETTINGS', sound:'SOUND_SETTINGS', location:'LOCATION_SOURCE_SETTINGS', battery:'BATTERY_SAVER_SETTINGS' };
+      openExternal('intent:#Intent;action=android.settings.' + (pages[String(args.page || '').toLowerCase()] || 'SETTINGS') + ';end');
+      return res('tap', 'Réglages ouverts.');
+    default:
+      return res('no', 'Action inconnue : ' + oneLine(id, 24) + '.');
+  }
+}
+async function executeActions(list){
+  var out = [];
+  for(var i=0;i<list.length && i<4;i++){
+    var r;
+    try{ r = await runAction(list[i]); }
+    catch(e){ r = { action:String(list[i].action || '?'), label:'Action', status:'no', note:(e && e.message) || 'erreur' }; }
+    out.push(r);
+  }
+  return out;
+}
+function parseActions(raw){
+  var text = String(raw || '');
+  var acts = [], hits = [];
+  var fence = /```(?:action|actions|tool)[^\n]*\n?([\s\S]*?)```/gi, m;
+  while((m = fence.exec(text)) !== null) hits.push({ full:m[0], body:m[1] });
+  hits.forEach(function(h){
+    var list = [];
+    try{
+      var j = JSON.parse(h.body.trim());
+      list = Array.isArray(j) ? j : (Array.isArray(j.actions) ? j.actions : [j]);
+    }catch(e){
+      var arr = h.body.match(/\[[\s\S]*\]/);
+      if(arr){ try{ list = JSON.parse(arr[0]); }catch(e2){ list = []; } }
+    }
+    list.forEach(function(a){ if(a && (a.action || a.id)) acts.push(a); });
+    text = text.replace(h.full, '');
+  });
+  if(!acts.length){
+    var jm = text.match(/\{\s*"actions"\s*:\s*\[[\s\S]*?\]\s*\}/);
+    if(jm){
+      try{
+        var jj = JSON.parse(jm[0]);
+        if(Array.isArray(jj.actions)){
+          acts = jj.actions.filter(function(a){ return a && (a.action || a.id); });
+          text = text.replace(jm[0], '');
+        }
+      }catch(e){}
+    }
+  }
+  return { text: text.replace(/\n{3,}/g, '\n\n').trim(), actions: acts };
+}
+
+/* ---------- interrupteur du mode Agent ---------- */
+var agentToggle = $('agentToggle'), agentSwitch = $('agentSwitch'), agentNote = $('agentNote');
+function applyAgentToggle(){
+  var on = agentOn();
+  if(agentToggle) agentToggle.checked = on;
+  if(agentSwitch) agentSwitch.classList.toggle('on', on);
+  if(agentNote) agentNote.textContent = on ? 'Nova peut agir sur le téléphone.' : 'Nova répond seulement par du texte.';
+}
+if(agentToggle){
+  agentToggle.addEventListener('change', function(){
+    cfg.agent = !!agentToggle.checked;
+    saveCfg();
+    applyAgentToggle();
+    toast(cfg.agent ? 'Mode Agent activé.' : 'Mode Agent désactivé.');
+  });
+}
+applyAgentToggle();
+
 function blobToBase64(blob){
   return new Promise(function(resolve, reject){
     var fr = new FileReader();
@@ -1648,7 +1951,14 @@ function pickAudioMime(){
   return '';
 }
 var STT_PROMPT = "Tu es un moteur de reconnaissance vocale. Tu reçois un fichier audio. Écris uniquement les mots exacts prononcés, dans l'ordre, en français, avec une ponctuation minimale. Ne reformule pas, ne corrige pas, ne réponds jamais au contenu du message, n'ajoute ni commentaire ni guillemets. Garde les mots familiers, l'argot et les hésitations. Si l'audio est vide ou inaudible, réponds exactement : (silence)";
-var STT_HINT = "Conversation familière en français : salut mon pote, ça dit quoi, ouais, franchement, du coup.";
+var STT_HINT = "Conversation familière en français : salut mon pote, ça dit quoi, ouais, franchement, du coup, WhatsApp, Nova.";
+function sttHint(){
+  var src = (aboutMe || []).map(function(i){ return i.text || ''; }).join(' ') + ' ' + (memory || []).map(function(i){ return i.text || ''; }).join(' ');
+  var found = src.match(/\b[A-ZÉÈÀÂÎÔÛÇ][a-zéèêëàâîïôûùç]{2,}\b/g) || [];
+  var keep = [];
+  found.forEach(function(n){ if(keep.indexOf(n) === -1 && keep.length < 6 && !/^(Nova|SMS|WhatsApp|Google|Paris|France)$/.test(n)) keep.push(n); });
+  return STT_HINT + (keep.length ? ' Prénoms et noms souvent prononcés : ' + keep.join(', ') + '.' : '');
+}
 function cleanTranscript(t){
   t = String(t || '').trim();
   t = t.replace(/```[a-z]*/gi, '').trim();
@@ -1691,9 +2001,9 @@ async function transcribeBlob(blob){
     var data = await blobToBase64(blob);
     var body = { contents:[{ role:'user', parts:[
       { inline_data:{ mime_type: blob.type || 'audio/webm', data: data } },
-      { text: STT_PROMPT }
+      { text: STT_PROMPT + ' Contexte : ' + sttHint() }
     ]}], generationConfig:{ maxOutputTokens: 600, temperature: 0, responseMimeType: 'text/plain' } };
-    var r = await req(geminiUrl(svc, cfg.model || 'gemini-2.5-flash', key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(body) }, 60000);
+    var r = await req(geminiUrl(svc, cfg.model || 'gemini-2.5-flash', key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(body) }, 20000);
     if(!r.ok) throw new Error(errMessage(r));
     var j = r.json || {};
     var cand = (j.candidates || [])[0] || {};
@@ -1702,7 +2012,8 @@ async function transcribeBlob(blob){
     if(resText) return resText;
     throw new Error('Google AI n’a rien transcrit. Utilisez OpenAI ou Groq.');
   }
-  var models = svc.id === 'groq' ? ['whisper-large-v3', 'whisper-large-v3-turbo'] : ['gpt-4o-mini-transcribe', 'whisper-1'];
+  // turbo d'abord : même qualité sur de la voix, deux à trois fois plus rapide
+  var models = svc.id === 'groq' ? ['whisper-large-v3-turbo', 'whisper-large-v3'] : ['gpt-4o-mini-transcribe', 'whisper-1'];
   var lastErr = null;
   for(var mi=0; mi<models.length; mi++){
     try{
@@ -1710,9 +2021,10 @@ async function transcribeBlob(blob){
       fd.append('file', blob, /mp4/.test(blob.type) ? 'dictee.m4a' : 'dictee.webm');
       fd.append('model', models[mi]);
       fd.append('language', 'fr');
-      fd.append('prompt', STT_HINT);
+      fd.append('prompt', sttHint());
       fd.append('response_format', 'json');
-      var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 60000);
+      fd.append('temperature', '0');
+      var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 20000);
       if(!rr.ok){ lastErr = new Error(errMessage(rr)); continue; }
       return cleanTranscript((rr.json || {}).text || '');
     }catch(e){ lastErr = e; }
@@ -1763,14 +2075,18 @@ async function startDictation(){
   try{
     dict.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
     var mime = pickAudioMime();
-    var mr = new MediaRecorder(dict.stream, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : { audioBitsPerSecond: 128000 });
+    // 32 kbps suffit largement pour la voix et divise l'envoi par quatre
+    var mr = new MediaRecorder(dict.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
     dict.recorder = mr; dict.chunks = [];
     mr.ondataavailable = function(e){ if(e.data && e.data.size) dict.chunks.push(e.data); };
     mr.onstop = async function(){
       var blob = new Blob(dict.chunks, { type: mr.mimeType || 'audio/webm' });
       stopMicStream();
       if(blob.size < 1500){ dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); toast("Rien d'enregistré."); return; }
-      toast('Transcription…');
+      var t0 = Date.now();
+      var showElapsed = function(){ toast('Transcription… ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); };
+      showElapsed();
+      var tick = setInterval(showElapsed, 500);
       try{
         var text = '';
         if(providerCanTranscribe()){
@@ -1782,6 +2098,8 @@ async function startDictation(){
       }catch(e){
         dict.busy = false; if(micBtn) micBtn.classList.remove('rec');
         toast(e.message || 'Dictée impossible.');
+      }finally{
+        clearInterval(tick);
       }
     };
     mr.start();
