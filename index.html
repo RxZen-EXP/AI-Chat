@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.5">
+<meta name="app-version" content="1.0.6">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -566,17 +566,60 @@ async function checkForUpdate(){
 /* Redémarre l'application sur le nouveau code, sans recharger le fichier disque.
    Un rechargement ramènerait l'ancienne version et la mise à jour se reproposerait
    en boucle : on remplace donc le document en place, immédiatement. */
-function applyUpdate(version, html){
-  try{ lsSet(K.self, { version: version, html: html }); }catch(e){}
-  banner.classList.remove('show');
-  pendingUpdate = null;
+function docVersion(){
+  var m = document.querySelector('meta[name="app-version"]');
+  return m ? m.content : null;
+}
+/* Redémarre l'application sur un autre HTML, avec vérification et solutions de repli :
+   1. remplacement complet du document (le plus propre, conserve l'URL et le stockage)
+   2. reconstruction du DOM + réexécution des scripts (si document.write a été ignoré)
+   3. rechargement de la page, qui retrouve la copie installée dans localStorage */
+async function rebootWithHtml(html, version, onFail){
   try{
     document.open();
     document.write(html);
     document.close();
-  }catch(e){
-    try{ location.reload(); }catch(err){}
-  }
+  }catch(e){}
+  await new Promise(function(r){ setTimeout(r, 350); });
+  if(docVersion() === version) return true;
+
+  try{
+    var parsed = new DOMParser().parseFromString(html, 'text/html');
+    if(parsed && parsed.body){
+      document.head.innerHTML = parsed.head ? parsed.head.innerHTML : document.head.innerHTML;
+      document.body.innerHTML = parsed.body.innerHTML;
+      var nodes = parsed.querySelectorAll('script');
+      var codes = [];
+      for(var i=0; i<nodes.length; i++){
+        if(nodes[i].src){
+          var ns = document.createElement('script');
+          ns.src = nodes[i].src;
+          document.body.appendChild(ns);
+        }else{
+          codes.push(nodes[i].textContent);
+        }
+      }
+      codes.forEach(function(code){ try{ (new Function(code))(); }catch(e){} });
+    }
+  }catch(e){}
+  await new Promise(function(r){ setTimeout(r, 350); });
+  if(docVersion() === version) return true;
+
+  if(onFail) onFail();
+  return false;
+}
+function applyUpdate(version, html){
+  banner.classList.remove('show');
+  pendingUpdate = null;
+  var persisted = false;
+  try{
+    localStorage.setItem(K.self, JSON.stringify({ version:version, html:html }));
+    persisted = !!localStorage.getItem(K.self);
+  }catch(e){}
+  rebootWithHtml(html, version, function(){
+    if(persisted){ try{ location.reload(); return; }catch(e){} }
+    toast('Redémarrage impossible ici : rouvrez le fichier, la version installée sera rechargée.');
+  });
 }
 document.getElementById('installBtn').addEventListener('click', async function(){
   var btn = this;
@@ -598,6 +641,13 @@ document.getElementById('installBtn').addEventListener('click', async function()
       up = { version: v, html: html };
     }
     applyUpdate(up.version, up.html);
+    setTimeout(function(){
+      // si le document n'a pas été remplacé, on rend le bouton utilisable
+      if(docVersion() === VERSION && btn.textContent === 'Installation…'){
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    }, 2600);
   }catch(e){
     btn.disabled = false;
     btn.textContent = label;
