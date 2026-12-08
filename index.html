@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.2">
+<meta name="app-version" content="1.2.3">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -144,6 +144,10 @@ main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:66px 1
 }
 .msg-btn:hover{color:#fff;border-color:rgba(168,85,247,.45);background:rgba(168,85,247,.1)}
 .msg-btn:disabled{opacity:.5}
+.msg-btn.icon{width:30px;height:30px;padding:0;justify-content:center;border-radius:9px}
+.msg-btn.icon svg{width:15px;height:15px;display:block}
+.msg-btn.busy{opacity:.45;pointer-events:none}
+.msg-btn.on{color:#fff;border-color:rgba(168,85,247,.55);background:rgba(168,85,247,.16)}
 .act-card{flex-basis:100%;margin:2px 0 0 42px;display:flex;flex-direction:column;gap:6px}
 .act-row{display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center;background:rgba(168,85,247,.09);border:1px solid rgba(168,85,247,.24);border-radius:12px;padding:8px 10px;font-size:12.5px;line-height:1.4}
 .act-name{grid-column:1;grid-row:1;font-weight:600;color:#e9e4fb;white-space:nowrap}
@@ -185,6 +189,18 @@ footer{flex:0 0 auto;padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
   width:38px;height:38px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;
   background:rgba(255,255,255,.05);border:1px solid var(--line);color:#cfc7e8;transition:.16s;
 }
+#liveBtn{
+  width:38px;height:38px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);color:#cfc7e8;transition:.16s;
+}
+#liveBtn:hover{border-color:rgba(168,85,247,.45);color:#fff}
+#liveBtn:active{transform:scale(.95)}
+#liveBtn.on{background:linear-gradient(135deg,#22d3ee,#7c3aed);color:#fff;border-color:transparent;animation:livePulse 1.7s infinite}
+@keyframes livePulse{0%,100%{box-shadow:0 0 0 0 rgba(34,211,238,.5)}50%{box-shadow:0 0 0 8px rgba(34,211,238,0)}}
+.live-bar{max-width:790px;margin:0 auto 8px;display:flex;align-items:center;gap:8px;font-size:12px;color:#8fe9f0;padding:0 6px}
+.live-bar[hidden]{display:none}
+.live-bar i{width:8px;height:8px;border-radius:50%;background:#22d3ee;animation:blink 1.2s infinite}
+@media (max-width:370px){ .field{gap:7px} #liveBtn,#micBtn,#sendBtn{width:34px;height:34px} }
 #micBtn:hover{border-color:rgba(168,85,247,.45);color:#fff}
 #micBtn:active{transform:scale(.95)}
 #micBtn.rec{
@@ -414,8 +430,12 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 </main>
 
 <footer>
+  <div class="live-bar" id="liveBar" hidden><i></i><span id="liveText">En écoute…</span></div>
   <div class="field">
     <textarea id="input" rows="1" placeholder="Message à Nova…" spellcheck="false"></textarea>
+    <button id="liveBtn" aria-label="Discussion en direct" title="Discussion en direct" aria-pressed="false">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 10.5v3M8 7v10M12 4.5v15M16 8v8M20 10.5v3"/></svg>
+    </button>
     <button id="micBtn" aria-label="Dicter un message" title="Dicter">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/></svg>
     </button>
@@ -423,7 +443,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
     </button>
   </div>
-  <p class="hint">Entrée pour envoyer · Maj+Entrée pour un saut de ligne</p>
+  <p class="hint">Entrée pour envoyer · Maj+Entrée pour un saut de ligne · touche ondes = discussion en direct</p>
 </footer>
 
 <!-- ===================== Paramètres ===================== -->
@@ -489,6 +509,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         </label>
         <p class="status" id="agentNote"></p>
         <p class="sec-desc" style="margin-top:10px">Une action qui envoie quelque chose (SMS, WhatsApp) ouvre l'appli avec le message déjà écrit : vous appuyez sur Envoyer. Une appli ne peut pas envoyer à votre place sans le pont natif.</p>
+        <p class="sec-desc" style="margin-top:10px">La touche <b>ondes</b> près du champ texte lance une discussion en direct : vous parlez, Nova répond à voix haute, puis elle réécoute. Touchez-la encore pour arrêter.</p>
       </section>
 
     </div>
@@ -1078,6 +1099,66 @@ async function chatCall(svc, key, model, history, system, maxTokens, onRetry){
   if(!out) throw new Error('réponse vide du fournisseur');
   return out;
 }
+/* Réponse en flux : le texte arrive mot par mot et la voix démarre dès la
+   première phrase, au lieu d'attendre la réponse complète. */
+async function chatStream(svc, key, model, history, system, maxTokens, onDelta){
+  var max = maxTokens || 1200;
+  var headers = authHeaders(svc, key);
+  var url, body;
+  if(svc.kind === 'google'){
+    url = svc.base + '/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse&key=' + encodeURIComponent(cleanKey(key));
+    body = {
+      systemInstruction: system ? { parts:[{ text:system }] } : undefined,
+      contents: history.map(function(m){ return { role: m.role === 'assistant' ? 'model' : 'user', parts:[{ text:m.content }] }; }),
+      generationConfig:{ maxOutputTokens:max }
+    };
+  }else if(svc.kind === 'anthropic'){
+    url = svc.base + '/messages';
+    body = { model:model, max_tokens:max, system:system, stream:true,
+      messages: history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content:m.content }; }) };
+  }else if(svc.kind === 'cohere'){
+    return await chatCall(svc, key, model, history, system, max, null);
+  }else{
+    url = svc.base + '/chat/completions';
+    body = { model:model, temperature:0.7, stream:true,
+      messages:[{ role:'system', content:system }].concat(history) };
+  }
+  var ctrl = new AbortController();
+  var timer = setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, 120000);
+  var full = '';
+  try{
+    var r = await fetch(url, { method:'POST', headers:headers, body:JSON.stringify(body), signal:ctrl.signal });
+    if(!r.ok || !r.body) throw new Error('flux indisponible (' + r.status + ')');
+    var reader = r.body.getReader(), dec = new TextDecoder(), rest = '';
+    for(;;){
+      var rd = await reader.read();
+      if(rd.done) break;
+      rest += dec.decode(rd.value, { stream:true });
+      var lines = rest.split('\n');
+      rest = lines.pop();
+      for(var i=0;i<lines.length;i++){
+        var line = lines[i].trim();
+        if(line.indexOf('data:') !== 0) continue;
+        var payload = line.slice(5).trim();
+        if(!payload || payload === '[DONE]') continue;
+        var j = null;
+        try{ j = JSON.parse(payload); }catch(e){ continue; }
+        var piece = '';
+        if(svc.kind === 'google'){
+          var cand = (j.candidates || [])[0] || {};
+          piece = (((cand.content || {}).parts) || []).map(function(p){ return p.text || ''; }).join('');
+        }else if(svc.kind === 'anthropic'){
+          if(j.type === 'content_block_delta' && j.delta) piece = j.delta.text || '';
+        }else{
+          piece = (((j.choices || [])[0] || {}).delta || {}).content || '';
+        }
+        if(piece){ full += piece; if(onDelta) onDelta(piece); }
+      }
+    }
+  }finally{ clearTimeout(timer); }
+  if(!full.trim()) throw new Error('réponse vide');
+  return full;
+}
 
 /* ---------- état ---------- */
 var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false, agent:true };
@@ -1199,8 +1280,10 @@ function messageNode(role, text, isError, idx, actList){
   if(role !== 'user' && !isError && typeof idx === 'number'){
     var acts = document.createElement('div');
     acts.className = 'msg-actions';
-    acts.innerHTML = '<button class="msg-btn" data-act="rephrase" data-i="' + idx + '">Reformuler</button>' +
-                     '<button class="msg-btn" data-act="speak" data-i="' + idx + '">Lire</button>';
+    acts.innerHTML = '<button class="msg-btn icon" data-act="rephrase" data-i="' + idx + '" aria-label="Reformuler ce message" title="Reformuler">' +
+                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11a8.5 8.5 0 1 0-2.7 6.2"/><path d="M20.5 4.5V11H14"/></svg></button>' +
+                     '<button class="msg-btn icon" data-act="speak" data-i="' + idx + '" aria-label="Lire ce message à voix haute" title="Lire">' +
+                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z"/><path d="M15.6 9a4.3 4.3 0 0 1 0 6"/><path d="M18.4 6.4a8 8 0 0 1 0 11.2"/></svg></button>';
     row.appendChild(acts);
     if(Array.isArray(actList) && actList.length) row.appendChild(actionCard(actList));
   }
@@ -1385,16 +1468,45 @@ async function sendMessage(){
     .map(function(m){ return { role: m.role, content: m.content }; });
 
   try{
-    var raw = await chatCall(svc, key, cfg.model, history, systemPrompt(), 1200, function(attempt){
-      if(attempt === 1 || attempt % 5 === 0) toast('Modèle surchargé — nouvelle tentative (' + attempt + ')');
-    });
+    var liveToo = live.on;
+    var sys = systemPrompt() + (liveToo ? '\n\nMode direct : conversation orale. Réponds en une à trois phrases courtes, sans liste ni titre.' : '');
+    var maxOut = liveToo ? 600 : 1200;
+    var raw = '';
+    var streamed = false;
+    var msg = { role:'assistant', content:'' };
+    chat.messages.push(msg);
+    renderChat();
+    var bubble = messagesEl.querySelector('.msg:last-child .bubble');
+    var lastPaint = 0;
+    var paint = function(){
+      if(!bubble) return;
+      var now = Date.now();
+      if(now - lastPaint < 70) return;
+      lastPaint = now;
+      var cut = raw.indexOf('```');
+      bubble.textContent = (cut >= 0 ? raw.slice(0, cut) : raw).trim() || '…';
+      scrollToBottom();
+    };
+    voiceStreamStart();
+    try{
+      raw = await chatStream(svc, key, cfg.model, history, sys, maxOut, function(piece){
+        voiceFeed(piece);
+        paint();
+      });
+      streamed = true;
+    }catch(e){ raw = ''; }
+    if(!raw){
+      raw = await chatCall(svc, key, cfg.model, history, sys, maxOut, function(attempt){
+        if(attempt === 1 || attempt % 5 === 0) toast('Modèle surchargé — nouvelle tentative (' + attempt + ')');
+      });
+    }
+    voiceStreamEnd();
     var parsed = parseActions(raw);
     var reply = parsed.text || 'Je m’en occupe.';
-    var msg = { role:'assistant', content: reply };
-    chat.messages.push(msg);
+    msg.content = reply;
     saveChats();
     renderChat();
-    speakReply(reply);
+    if(!streamed && wantVoice()) voiceSay(reply);
     if(agentOn() && parsed.actions.length){
       executeActions(parsed.actions).then(function(res){
         msg.acts = res;
@@ -1544,13 +1656,8 @@ function cleanSpeakText(text){
     .trim()
     .slice(0, 1200);
 }
-function stopTts(){
-  try{ if(ttsAudio){ ttsAudio.pause(); ttsAudio.src = ''; } }catch(e){}
-  ttsAudio = null;
-  try{ if(ttsUrl){ URL.revokeObjectURL(ttsUrl); ttsUrl = null; } }catch(e){}
-  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
-}
-function systemSpeak(text){
+/* stopTts est défini plus bas, avec la file de phrases. */
+function systemSpeak(text, onEnd){
   if(!('speechSynthesis' in window)) return;
   try{
     var clean = cleanSpeakText(text);
@@ -1568,8 +1675,9 @@ function systemSpeak(text){
       if(/google|natural|neural|premium|enhanced|network/i.test(v.name)){ pick = v; break; }
     }
     if(pick || fb) u.voice = pick || fb;
+    if(onEnd){ u.onend = onEnd; u.onerror = onEnd; }
     speechSynthesis.speak(u);
-  }catch(e){}
+  }catch(e){ if(onEnd) onEnd(); }
 }
 function pcmToWav(b64, rate){
   var bin = atob(b64), len = bin.length;
@@ -1629,29 +1737,94 @@ async function fetchTtsBlob(text){
   }
   throw new Error('voix neuronale indisponible');
 }
-function playTtsBlob(blob, text){
-  stopTts();
-  ttsLastText = text || '';
-  try{
-    ttsUrl = URL.createObjectURL(blob);
-    ttsAudio = new Audio(ttsUrl);
-    var p = ttsAudio.play();
-    if(p && p.catch) p.catch(function(){ systemSpeak(ttsLastText); });
-  }catch(e){ systemSpeak(ttsLastText); }
+/* ---------- voix : file d'attente de phrases ---------- */
+/* Chaque phrase part vers le fournisseur dès qu'elle est complète, et la
+   phrase suivante est préparée pendant que la précédente se joue. */
+var voiceOut = { q:[], busy:false, cur:null, url:null, stopped:false, mute:false, onIdle:null };
+var voiceBuf = '';
+function wantVoice(){ return !!cfg.speak || (typeof live !== 'undefined' && !!live.on); }
+function voiceIdle(){
+  return new Promise(function(res){
+    if(!voiceOut.busy && !voiceOut.q.length) return res();
+    voiceOut.onIdle = res;
+  });
+}
+function voiceStop(){
+  voiceOut.q = [];
+  voiceOut.stopped = true;
+  voiceOut.mute = false;
+  voiceBuf = '';
+  try{ if(voiceOut.cur){ voiceOut.cur.pause(); voiceOut.cur.src = ''; } }catch(e){}
+  voiceOut.cur = null;
+  try{ if(voiceOut.url){ URL.revokeObjectURL(voiceOut.url); voiceOut.url = null; } }catch(e){}
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  voiceOut.busy = false;
+  if(voiceOut.onIdle){ var f = voiceOut.onIdle; voiceOut.onIdle = null; f(); }
+}
+function stopTts(){ voiceStop(); }
+function voiceNext(){
+  if(voiceOut.stopped) return;
+  if(!voiceOut.q.length){
+    voiceOut.busy = false;
+    if(voiceOut.onIdle){ var f = voiceOut.onIdle; voiceOut.onIdle = null; f(); }
+    return;
+  }
+  voiceOut.busy = true;
+  var text = voiceOut.q.shift();
+  ttsLastText = text;
+  fetchTtsBlob(text).then(function(blob){
+    if(voiceOut.stopped) return;
+    try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
+    voiceOut.url = URL.createObjectURL(blob);
+    var a = new Audio(voiceOut.url);
+    voiceOut.cur = a;
+    a.onended = function(){ voiceNext(); };
+    a.onerror = function(){ systemSpeak(text, voiceNext); };
+    var p = a.play();
+    if(p && p.catch) p.catch(function(){ systemSpeak(text, voiceNext); });
+  }).catch(function(){
+    if(voiceOut.stopped) return;
+    systemSpeak(text, voiceNext);
+  });
+}
+function voiceSay(text){
+  var clean = cleanSpeakText(text);
+  if(!clean) return;
+  voiceOut.stopped = false;
+  voiceOut.q.push(clean);
+  if(!voiceOut.busy) voiceNext();
+}
+function voiceStreamStart(){ voiceBuf = ''; voiceOut.mute = false; }
+function voiceFeed(chunk){
+  if(!wantVoice() || voiceOut.mute) return;
+  voiceBuf += String(chunk || '');
+  var fence = voiceBuf.search(/```|~~~|\{"actions"/);
+  if(fence >= 0){ voiceBuf = voiceBuf.slice(0, fence); voiceOut.mute = true; }
+  var cut = -1;
+  var m = voiceBuf.match(/^[\s\S]*?[.!?…]+["'»)\]]*\s/);
+  if(m) cut = m[0].length;
+  if(cut < 0 && voiceBuf.length > 180){
+    var sp = voiceBuf.lastIndexOf(' ');
+    if(sp > 60) cut = sp + 1;
+  }
+  if(cut > 0){
+    var piece = voiceBuf.slice(0, cut);
+    voiceBuf = voiceBuf.slice(cut);
+    voiceSay(piece);
+  }
+}
+function voiceStreamEnd(){
+  if(wantVoice() && !voiceOut.mute && voiceBuf.trim()) voiceSay(voiceBuf);
+  voiceBuf = '';
 }
 function speakText(text, force, btn){
   if(!force && !cfg.speak) return;
   var clean = cleanSpeakText(text);
   if(!clean) return;
-  stopTts();
   if(btn) btn.disabled = true;
-  fetchTtsBlob(clean).then(function(blob){
-    playTtsBlob(blob, clean);
-  }).catch(function(){
-    systemSpeak(clean);
-  }).then(function(){
-    if(btn) btn.disabled = false;
-  });
+  voiceStop();
+  voiceSay(clean);
+  if(btn) voiceIdle().then(function(){ btn.disabled = false; });
 }
 function speakReply(text){ speakText(text, false); }
 function speakMessage(idx, btn){
@@ -1659,6 +1832,158 @@ function speakMessage(idx, btn){
   if(!chat || !chat.messages[idx]) return;
   speakText(chat.messages[idx].content, true, btn);
 }
+
+/* ---------- discussion en direct ---------- */
+var live = { on:false, rec:null, listening:false, wasSpeak:false };
+var liveBtn = $('liveBtn'), liveBar = $('liveBar'), liveText = $('liveText');
+
+function liveStatus(text){
+  if(liveBar) liveBar.hidden = !live.on;
+  if(liveText && text) liveText.textContent = text;
+  if(liveBtn){ liveBtn.classList.toggle('on', live.on); liveBtn.setAttribute('aria-pressed', live.on ? 'true' : 'false'); }
+}
+function stopLiveRec(){
+  try{ if(live.rec && live.rec.abort) live.rec.abort(); }catch(e){}
+  try{ if(live.rec && live.rec.stop) live.rec.stop(); }catch(e){}
+  live.rec = null;
+  live.listening = false;
+}
+function liveStop(){
+  live.on = false;
+  stopLiveRec();
+  voiceStop();
+  cfg.speak = live.wasSpeak;
+  saveCfg();
+  applySpeakToggle();
+  liveStatus('');
+}
+function liveStart(){
+  if(live.on){ liveStop(); return; }
+  var svc = svcById(cfg.service);
+  var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
+  if(!svc || !cfg.model || !key){ openPanel(); toast('Choisissez d’abord un service, un modèle et une clé.'); return; }
+  live.on = true;
+  live.wasSpeak = !!cfg.speak;
+  cfg.speak = true;
+  saveCfg();
+  applySpeakToggle();
+  liveStatus('En écoute…');
+  liveListen();
+}
+async function liveTurn(txt){
+  liveStatus('Nova réfléchit…');
+  input.value = txt;
+  resizeInput(); updateSendState();
+  try{ await sendMessage(); }catch(e){}
+  input.value = '';
+  resizeInput(); updateSendState();
+  liveStatus('Nova parle…');
+  await Promise.race([voiceIdle(), new Promise(function(r){ setTimeout(r, 45000); })]);
+  if(live.on) setTimeout(liveListen, 260);
+}
+function liveListen(){
+  if(!live.on || live.listening) return;
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR) return liveRecordOnce();
+  var rec = new SR();
+  live.rec = rec;
+  live.listening = true;
+  rec.lang = 'fr-FR';
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  var finalText = '';
+  liveStatus('Parlez, je vous écoute…');
+  rec.onresult = function(ev){
+    var interim = '';
+    for(var i = ev.resultIndex; i < ev.results.length; i++){
+      var t = (ev.results[i] && ev.results[i][0] && ev.results[i][0].transcript) || '';
+      if(ev.results[i].isFinal) finalText += t; else interim += t;
+    }
+    if(interim){ input.value = finalText + interim; resizeInput(); }
+  };
+  rec.onerror = function(ev){
+    var err = String((ev && ev.error) || '');
+    live.listening = false; live.rec = null;
+    if(!live.on) return;
+    if(err === 'not-allowed' || err === 'service-not-allowed'){
+      toast('Micro refusé.');
+      liveStop();
+      return;
+    }
+    setTimeout(liveListen, err === 'no-speech' ? 300 : 700);
+  };
+  rec.onend = function(){
+    live.listening = false; live.rec = null;
+    if(!live.on) return;
+    var txt = String(finalText || input.value || '').trim();
+    input.value = '';
+    resizeInput(); updateSendState();
+    if(!txt){ setTimeout(liveListen, 300); return; }
+    liveTurn(txt);
+  };
+  try{ rec.start(); }
+  catch(e){ live.listening = false; live.rec = null; toast('Micro indisponible.'); liveStop(); }
+}
+async function liveRecordOnce(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+    toast('Micro indisponible.');
+    liveStop();
+    return;
+  }
+  try{
+    var stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    var mime = pickAudioMime();
+    var mr = new MediaRecorder(stream, mime ? { mimeType:mime, audioBitsPerSecond:32000 } : { audioBitsPerSecond:32000 });
+    var chunks = [];
+    var ac = new (window.AudioContext || window.webkitAudioContext)();
+    var an = ac.createAnalyser();
+    an.fftSize = 512;
+    ac.createMediaStreamSource(stream).connect(an);
+    var data = new Uint8Array(an.frequencyBinCount);
+    var loud = false, quietAt = 0, start = Date.now(), done = false;
+    var iv = setInterval(function(){
+      an.getByteFrequencyData(data);
+      var sum = 0;
+      for(var i=0;i<data.length;i++) sum += data[i];
+      var avg = sum / data.length, now = Date.now();
+      if(avg > 11){ loud = true; quietAt = 0; }
+      else if(loud && !quietAt){ quietAt = now; }
+      if((loud && quietAt && now - quietAt > 850) || now - start > 20000 || (!loud && now - start > 6000)) finish();
+    }, 90);
+    function finish(){
+      if(done) return;
+      done = true;
+      clearInterval(iv);
+      try{ ac.close(); }catch(e){}
+      try{ stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
+      try{ if(mr.state !== 'inactive') mr.stop(); }catch(e){}
+    }
+    mr.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
+    mr.onstop = async function(){
+      live.listening = false;
+      if(!live.on) return;
+      var blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
+      if(blob.size < 1500){ setTimeout(liveListen, 300); return; }
+      liveStatus('Je transcris…');
+      var txt = '';
+      try{ if(providerCanTranscribe()) txt = await transcribeBlob(blob); }catch(e){ txt = ''; }
+      if(!txt){ try{ txt = await recognitionOnce(); }catch(e){ txt = ''; } }
+      if(!live.on) return;
+      if(!txt){ toast("Je n'ai rien entendu."); setTimeout(liveListen, 400); return; }
+      liveTurn(txt);
+    };
+    live.listening = true;
+    liveStatus('Parlez, je vous écoute…');
+    mr.start();
+  }catch(e){
+    live.listening = false;
+    toast('Micro indisponible.');
+    liveStop();
+  }
+}
+if(liveBtn) liveBtn.addEventListener('click', liveStart);
+document.addEventListener('visibilitychange', function(){ if(document.hidden && live.on) liveStop(); });
 async function rephraseMessage(idx, btn){
   var chat = currentChat();
   if(!chat || !chat.messages[idx]) return;
@@ -1666,8 +1991,7 @@ async function rephraseMessage(idx, btn){
   var key = keyForService(cfg.service) || cfg.key || '';
   if(!svc || !key){ openPanel(); toast('Choisissez un service et une clé.'); return; }
   var m = chat.messages[idx];
-  var label = btn.textContent;
-  btn.disabled = true; btn.textContent = 'Reformulation…';
+  btn.disabled = true; btn.classList.add('busy');
   try{
     var out = await chatCall(svc, key, cfg.model, [{
       role:'user',
@@ -1680,7 +2004,7 @@ async function rephraseMessage(idx, btn){
     renderChat();
     toast('Message reformulé.');
   }catch(e){
-    btn.disabled = false; btn.textContent = label;
+    btn.disabled = false; btn.classList.remove('busy');
     toast('Reformulation impossible : ' + (e.message || 'erreur'));
   }
 }
@@ -2057,7 +2381,8 @@ function putTranscript(text){
   dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); stopMicStream();
   if(!text){ toast("Je n'ai rien entendu."); return; }
   input.value = input.value.trim() ? (input.value.replace(/\s+$/, '') + ' ' + text) : text;
-  resizeInput(); updateSendState(); input.focus();
+  resizeInput(); updateSendState();
+  if(!live.on) input.focus();
 }
 async function startDictation(){
   if(dict.busy) return;
