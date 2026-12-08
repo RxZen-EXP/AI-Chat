@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.4">
+<meta name="app-version" content="1.2.5">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -498,7 +498,17 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         <p class="sec-desc" style="margin-top:10px">Avec OpenAI, Groq ou Google AI, Nova utilise une voix neuronale, plus naturelle. Sans clé, elle utilise la voix du téléphone.</p>
         <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
         <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
-        <p class="sec-desc" style="margin-top:8px">OpenAI ou Groq (Whisper) transcrivent bien mieux que Google AI. Google reformule souvent les phrases.</p>
+        <div id="sttKeyRow" hidden>
+          <label class="lbl" for="sttKeyInput" style="display:block;margin-top:10px">Clé API pour ce moteur</label>
+          <div class="key-row">
+            <input id="sttKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Collez la clé (Groq ou OpenAI)">
+            <button class="btn" id="sttKeySave">Enregistrer</button>
+          </div>
+          <p class="status" id="sttKeyNote"></p>
+        </div>
+        <p class="sec-desc" style="margin-top:8px">Groq (Whisper turbo) est le plus rapide. OpenAI est le plus précis. Google reformule souvent les phrases.</p>
+        <button class="btn sm" id="ttsTest" style="margin-top:12px">Tester la voix</button>
+        <p class="status" id="ttsTestNote"></p>
       </section>
 
       <section class="card">
@@ -1685,8 +1695,10 @@ function systemSpeak(text, onEnd){
     if(pick || fb) u.voice = pick || fb;
     if(onEnd){ u.onend = onEnd; u.onerror = onEnd; }
     speechSynthesis.speak(u);
+    try{ speechSynthesis.resume(); }catch(e){}
   }catch(e){ if(onEnd) onEnd(); }
 }
+try{ if('speechSynthesis' in window) speechSynthesis.getVoices(); }catch(e){}
 function pcmToWav(b64, rate){
   var bin = atob(b64), len = bin.length;
   var buf = new ArrayBuffer(44 + len), v = new DataView(buf);
@@ -1712,10 +1724,31 @@ async function binaryPost(url, headers, body){
     return await r.blob();
   }finally{ clearTimeout(timer); }
 }
-async function fetchTtsBlob(text){
-  var svc = svcById(cfg.service);
-  var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
-  if(!svc || !key){ throw new Error('sans clé'); }
+/* Google a arrêté les modèles TTS preview le 17 novembre 2026 : on essaie
+   les nouveaux modèles, puis les anciens pour les comptes qui y ont encore droit. */
+var GOOGLE_TTS_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'];
+async function googleTts(svc, key, text){
+  var last = null;
+  for(var i=0;i<GOOGLE_TTS_MODELS.length;i++){
+    try{
+      var blob = await binaryPost(geminiUrl(svc, GOOGLE_TTS_MODELS[i], key), authHeaders(svc, key), JSON.stringify({
+        contents:[{ parts:[{ text:text }] }],
+        generationConfig:{ responseModalities:['AUDIO'], speechConfig:{ voiceConfig:{ prebuiltVoiceConfig:{ voiceName:'Kore' } } } }
+      }));
+      var txt = await blob.text();
+      var j = JSON.parse(txt);
+      var cand = (j.candidates || [])[0] || {};
+      var parts = ((cand.content || {}).parts) || [], inl = null;
+      for(var p=0;p<parts.length;p++){ var it = parts[p]; if(it.inlineData || it.inline_data){ inl = it.inlineData || it.inline_data; break; } }
+      if(!inl || !inl.data) throw new Error('pas d’audio');
+      var mt = String(inl.mimeType || inl.mime_type || ''), rate = 24000, mm = mt.match(/rate=(\d+)/);
+      if(mm) rate = parseInt(mm[1], 10);
+      return pcmToWav(inl.data, rate);
+    }catch(e){ last = e; }
+  }
+  throw last || new Error('voix Google indisponible');
+}
+async function ttsFrom(svc, key, text){
   if(svc.id === 'openai'){
     return binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify({
       model:'gpt-4o-mini-tts', voice:'nova', input:text, response_format:'mp3',
@@ -1723,27 +1756,38 @@ async function fetchTtsBlob(text){
     }));
   }
   if(svc.id === 'groq'){
-    return binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify({
-      model:'playai-tts', voice:'Celeste-PlayAI', input:text, response_format:'wav'
-    }));
+    // playai-tts a été arrêté le 31 décembre 2025 : Orpheus le remplace
+    try{
+      return await binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify({
+        model:'canopylabs/orpheus-v1-english', voice:'autumn', input:text, response_format:'wav'
+      }));
+    }catch(e){
+      return binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify({
+        model:'playai-tts', voice:'Celeste-PlayAI', input:text, response_format:'wav'
+      }));
+    }
   }
-  if(svc.kind === 'google'){
-    var blob = await binaryPost(geminiUrl(svc, 'gemini-2.5-flash-preview-tts', key), authHeaders(svc, key), JSON.stringify({
-      contents:[{ parts:[{ text:text }] }],
-      generationConfig:{ responseModalities:['AUDIO'], speechConfig:{ voiceConfig:{ prebuiltVoiceConfig:{ voiceName:'Kore' } } } }
-    }));
-    var txt = await blob.text();
-    var j = {};
-    try{ j = JSON.parse(txt); }catch(e){ throw new Error('réponse TTS illisible'); }
-    var cand = (j.candidates || [])[0] || {};
-    var parts = ((cand.content || {}).parts) || [], inl = null;
-    for(var i=0;i<parts.length;i++){ var p = parts[i]; if(p.inlineData || p.inline_data){ inl = p.inlineData || p.inline_data; break; } }
-    if(!inl || !inl.data) throw new Error('pas d’audio');
-    var mt = String(inl.mimeType || inl.mime_type || ''), rate = 24000, mm = mt.match(/rate=(\d+)/);
-    if(mm) rate = parseInt(mm[1], 10);
-    return pcmToWav(inl.data, rate);
-  }
+  if(svc.kind === 'google') return googleTts(svc, key, text);
   throw new Error('voix neuronale indisponible');
+}
+async function fetchTtsBlob(text){
+  var order = [], cur = svcById(cfg.service);
+  if(cur && ((cfg.savedKeys && cfg.savedKeys[cur.id]) || cfg.key)) order.push(cur);
+  ['openai','groq','google'].forEach(function(id){
+    if(cur && cur.id === id) return;
+    if(!(cfg.savedKeys && cfg.savedKeys[id])) return;
+    var s = svcById(id);
+    if(s) order.push(s);
+  });
+  if(!order.length) throw new Error('sans clé');
+  var last = null;
+  for(var i=0;i<order.length;i++){
+    var key = (cfg.savedKeys && cfg.savedKeys[order[i].id]) || (order[i].id === cfg.service ? (cfg.key || '') : '');
+    if(!key) continue;
+    try{ return await ttsFrom(order[i], key, text); }
+    catch(e){ last = e; }
+  }
+  throw last || new Error('voix indisponible');
 }
 /* ---------- voix : file d'attente de phrases ---------- */
 /* Chaque phrase part vers le fournisseur dès qu'elle est complète, et la
@@ -1800,31 +1844,34 @@ function voiceNext(){
     if(voiceOut.stopped || token !== voiceToken) return;
     voiceNext();
   }
-  function guard(){
+  function guard(ms){
     if(voiceOut.timer) clearTimeout(voiceOut.timer);
-    voiceOut.timer = setTimeout(advance, Math.min(25000, 1400 + text.length * 110));
+    voiceOut.timer = setTimeout(advance, ms || 12000);
   }
   // la phrase suivante part au fournisseur pendant que celle-ci se joue
   if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
+  guard(12000);   // l'attente réseau ne bloque jamais la file
   ttsGet(text).then(function(blob){
     if(voiceOut.stopped || token !== voiceToken) return;
     if(!blob){
       voiceOut.fails = (voiceOut.fails || 0) + 1;
       if((live.on || cfg.speak) && voiceOut.fails === 2) toast('Voix neuronale indisponible : j’utilise la voix du téléphone.');
       systemSpeak(text, advance);
-      guard();
+      guard(Math.min(25000, 1400 + text.length * 110));
       return;
     }
     voiceOut.fails = 0;
-    try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
-    voiceOut.url = URL.createObjectURL(blob);
-    var a = new Audio(voiceOut.url);
-    voiceOut.cur = a;
-    a.onended = advance;
-    a.onerror = function(){ systemSpeak(text, advance); };
-    var p = a.play();
-    if(p && p.catch) p.catch(function(){ systemSpeak(text, advance); });
-    guard();
+    try{
+      try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
+      voiceOut.url = URL.createObjectURL(blob);
+      var a = new Audio(voiceOut.url);
+      voiceOut.cur = a;
+      a.onended = advance;
+      a.onerror = function(){ systemSpeak(text, advance); };
+      var p = a.play();
+      if(p && p.catch) p.catch(function(){ systemSpeak(text, advance); });
+    }catch(e){ systemSpeak(text, advance); }
+    guard(Math.min(25000, 1400 + text.length * 110));
   });
 }
 function voiceSay(text){
@@ -2352,26 +2399,66 @@ function providerCanTranscribe(){
   var svc = svcById(sttServiceId());
   return !!svc && !!sttKey(svc.id) && (svc.kind === 'google' || svc.id === 'openai' || svc.id === 'groq');
 }
+var STT_ENGINES = ['groq', 'openai', 'google'];
+function applySttKeyRow(){
+  var row = $('sttKeyRow'), sel = $('sttSelect');
+  if(!row || !sel) return;
+  var id = sel.value, note = $('sttKeyNote');
+  var need = !!id && !(cfg.savedKeys && cfg.savedKeys[id]);
+  row.hidden = !need;
+  if(note && need) note.textContent = 'Ajoutez une clé ' + (svcById(id) || {}).label + ' : elle sert seulement à la dictée.';
+}
 function refreshSttOptions(){
   var sel = $('sttSelect');
   if(!sel) return;
   var html = '<option value="">Service actuel</option>';
-  SERVICES.forEach(function(s){
-    if(!(cfg.savedKeys && cfg.savedKeys[s.id])) return;
-    var best = (s.id === 'openai' || s.id === 'groq') ? ' — meilleur' : '';
-    html += '<option value="' + s.id + '">' + s.label + best + '</option>';
+  STT_ENGINES.forEach(function(id){
+    var s = svcById(id);
+    if(!s) return;
+    var has = cfg.savedKeys && cfg.savedKeys[id];
+    var tag = id === 'groq' ? ' — le plus rapide' : (id === 'openai' ? ' — très précis' : '');
+    html += '<option value="' + id + '">' + s.label + tag + (has ? '' : ' (clé requise)') + '</option>';
   });
   sel.innerHTML = html;
   sel.value = cfg.sttService || '';
+  applySttKeyRow();
 }
 var sttSel = $('sttSelect');
 if(sttSel){
   sttSel.addEventListener('change', function(){
     cfg.sttService = sttSel.value || '';
     saveCfg();
+    applySttKeyRow();
     toast(cfg.sttService ? 'Dictée : ' + svcById(cfg.sttService).label : 'Dictée : service actuel');
   });
 }
+var sttKeySave = $('sttKeySave');
+if(sttKeySave) sttKeySave.addEventListener('click', function(){
+  var id = sttSel ? sttSel.value : '';
+  if(!id){ toast('Choisissez un moteur, puis collez sa clé.'); return; }
+  var v = (($('sttKeyInput') || {}).value || '').trim();
+  if(!v){ toast('Collez une clé.'); return; }
+  if(!cfg.savedKeys) cfg.savedKeys = {};
+  cfg.savedKeys[id] = v;
+  cfg.sttService = id;      // choisir ce moteur tout de suite
+  saveCfg();
+  $('sttKeyInput').value = '';
+  refreshSttOptions();
+  toast('Dictée : ' + svcById(id).label + '.');
+});
+var ttsTestBtn = $('ttsTest'), ttsTestNote = $('ttsTestNote');
+if(ttsTestBtn) ttsTestBtn.addEventListener('click', async function(){
+  if(ttsTestNote) ttsTestNote.textContent = 'Test en cours…';
+  try{
+    var blob = await fetchTtsBlob('Bonjour, je suis Nova. Ma voix fonctionne.');
+    var url = URL.createObjectURL(blob);
+    var a = new Audio(url);
+    await a.play();
+    if(ttsTestNote) ttsTestNote.textContent = 'Voix OK : ' + Math.round(blob.size / 1024) + ' Ko.';
+  }catch(e){
+    if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + (e.message || 'erreur');
+  }
+});
 async function transcribeBlob(blob){
   var svc = svcById(sttServiceId());
   var key = sttKey(sttServiceId());
