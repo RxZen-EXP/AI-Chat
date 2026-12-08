@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.0.4">
+<meta name="app-version" content="1.0.5">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -673,13 +673,23 @@ function authHeaders(svc, key){
 }
 async function req(url, opts, ms){
   var ctrl = new AbortController();
-  var timer = setTimeout(function(){ ctrl.abort(); }, ms || 30000);
+  var timedOut = false;
+  var timer = setTimeout(function(){ timedOut = true; try{ ctrl.abort(); }catch(e){} }, ms || 30000);
   try{
     var r = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
     var text = await r.text();
     var json = null;
     try{ json = JSON.parse(text); }catch(e){}
     return { ok:r.ok, status:r.status, text:text, json:json };
+  }catch(e){
+    // certains navigateurs transforment une requête interrompue en TypeError :
+    // on distingue explicitement le délai dépassé d'un vrai blocage réseau/CORS
+    if(timedOut){
+      var t = new Error('aucune réponse en ' + Math.round((ms || 30000)/1000) + ' s');
+      t.name = 'TimeoutError';
+      throw t;
+    }
+    throw e;
   } finally { clearTimeout(timer); }
 }
 function errMessage(res){
@@ -791,22 +801,35 @@ function probeBodies(svc, model){
     { model:model, messages:[{ role:'user', content:'ping' }] }
   ];
 }
-async function probeModel(svc, key, model){
+function probeVariants(svc, key, model){
   var url = probeUrl(svc, model);
-  var headers = authHeaders(svc, key);
+  var list = [{ url:url, headers:authHeaders(svc, key) }];
+  if(svc.kind === 'google'){
+    // clé dans l'URL et aucun en-tête personnalisé : pas de requête préparatoire CORS
+    list.push({ url:url + '?key=' + encodeURIComponent(cleanKey(key)), headers:{ 'Content-Type':'text/plain' } });
+  }
+  return list;
+}
+async function probeModel(svc, key, model){
   var bodies = probeBodies(svc, model);
-  var last = { model:model, ok:false, status:0, message:'échec sans réponse' };
-  for(var i=0; i<bodies.length; i++){
-    try{
-      var r = await req(url, { method:'POST', headers:headers, body:JSON.stringify(bodies[i]) }, 25000);
-      if(r.ok) return { model:model, ok:true, status:r.status, message:'' };
-      last = { model:model, ok:false, status:r.status, message:errMessage(r) };
-      // 400/422 = paramètre refusé (souvent max_tokens) : on essaie la variante suivante
-      if(r.status !== 400 && r.status !== 422) break;
-    }catch(e){
-      last = { model:model, ok:false, status:0,
-        message:(e && e.name === 'AbortError') ? 'délai dépassé' : 'réseau ou CORS bloqué' };
-      break;
+  var variants = probeVariants(svc, key, model);
+  var last = { model:model, ok:false, status:0, message:'aucune réponse' };
+  for(var v=0; v<variants.length; v++){
+    for(var i=0; i<bodies.length; i++){
+      try{
+        var r = await req(variants[v].url, { method:'POST', headers:variants[v].headers, body:JSON.stringify(bodies[i]) }, 20000);
+        if(r.ok) return { model:model, ok:true, status:r.status, message:'' };
+        last = { model:model, ok:false, status:r.status, message:errMessage(r) };
+        // 400/422 = paramètre refusé (souvent max_tokens) : on essaie la variante suivante
+        if(r.status !== 400 && r.status !== 422) return last;
+      }catch(e){
+        if(e && e.name === 'TimeoutError'){
+          last = { model:model, ok:false, status:0, message:e.message };
+        }else{
+          last = { model:model, ok:false, status:0,
+            message:'appel bloqué (' + ((e && (e.name || e.message)) ? (e.name + ': ' + e.message) : 'erreur réseau') + ')' };
+        }
+      }
     }
   }
   return last;
@@ -869,6 +892,7 @@ async function chatCall(svc, key, model, history, system, maxTokens){
     // modèles à raisonnement : max_tokens refusé, il faut max_completion_tokens
     var retryBody = JSON.parse(JSON.stringify(body));
     delete retryBody.max_tokens;
+    delete retryBody.temperature;
     retryBody.max_completion_tokens = max;
     r = await req(url, { method:'POST', headers:headers, body:JSON.stringify(retryBody) }, 120000);
   }
@@ -1311,10 +1335,12 @@ testBtn.addEventListener('click', async function(){
     }else{
       var d = probeSummary(results);
       var netOnly = results.every(function(r){ return !r.status; });
+      var allTimeout = netOnly && results.every(function(r){ return /aucune réponse/.test(r.message || ''); });
       testStatus.textContent = "Aucun modèle n'a répondu (" + d.total + " testés)"
         + (d.errors.length ? ' · ' + d.errors.join(' · ') : '')
         + (listError ? ' · liste : ' + listError : '')
-        + (netOnly ? " · appels bloqués par le navigateur (CORS) : ouvrez l'appli depuis une adresse https, pas depuis un fichier local." : '');
+        + (allTimeout ? " · les appels partent mais restent sans réponse : connexion lente ou blocage réseau de l'opérateur." : '')
+        + (netOnly && !allTimeout ? " · appels bloqués avant réponse (CORS) : ouvrez l'appli depuis une adresse https, pas depuis un fichier local." : '');
       testStatus.className = 'status err';
     }
   }catch(e){
