@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.1.6">
+<meta name="app-version" content="1.2.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -135,6 +135,15 @@ main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:66px 1
   border-bottom-left-radius:6px;
 }
 .msg.bot .bubble.error{color:#ffc2cc;border-color:rgba(255,120,150,.28);background:rgba(60,20,34,.35)}
+.msg.with-actions{flex-wrap:wrap}
+.msg-actions{flex-basis:100%;display:flex;gap:7px;padding-left:42px;margin-top:-2px;flex-wrap:wrap}
+.msg-btn{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:9px;
+  font-size:11.5px;color:#b8b0d2;background:rgba(255,255,255,.04);
+  border:1px solid var(--line-soft);transition:.15s;white-space:nowrap;
+}
+.msg-btn:hover{color:#fff;border-color:rgba(168,85,247,.45);background:rgba(168,85,247,.1)}
+.msg-btn:disabled{opacity:.5}
 .typing{display:flex;gap:5px;padding:14px 16px}
 .typing i{width:6px;height:6px;border-radius:50%;background:var(--violet);opacity:.35;animation:blink 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.18s}
@@ -457,6 +466,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
           <span class="switch" id="speakSwitch"><input type="checkbox" id="speakToggle"><i></i></span>
         </label>
         <p class="status" id="ttsNote"></p>
+        <p class="sec-desc" style="margin-top:10px">Avec OpenAI, Groq ou Google AI, Nova utilise une voix neuronale, plus naturelle. Sans clé, elle utilise la voix du téléphone.</p>
       </section>
 
     </div>
@@ -1149,12 +1159,12 @@ function renderChat(){
   messagesEl.innerHTML = '';
   if(!chat || !chat.messages.length){ emptyEl.style.display = ''; return; }
   emptyEl.style.display = 'none';
-  chat.messages.forEach(function(m){ messagesEl.appendChild(messageNode(m.role, m.content, m.error)); });
+  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i)); });
   scrollToBottom();
 }
-function messageNode(role, text, isError){
+function messageNode(role, text, isError, idx){
   var row = document.createElement('div');
-  row.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+  row.className = 'msg ' + (role === 'user' ? 'user' : 'bot') + (role === 'user' ? '' : ' with-actions');
   if(role !== 'user'){
     var av = document.createElement('div');
     av.className = 'ava-sm';
@@ -1164,8 +1174,23 @@ function messageNode(role, text, isError){
   b.className = 'bubble' + (isError ? ' error' : '');
   b.textContent = text;
   row.appendChild(b);
+  if(role !== 'user' && !isError && typeof idx === 'number'){
+    var acts = document.createElement('div');
+    acts.className = 'msg-actions';
+    acts.innerHTML = '<button class="msg-btn" data-act="rephrase" data-i="' + idx + '">Reformuler</button>' +
+                     '<button class="msg-btn" data-act="speak" data-i="' + idx + '">Lire</button>';
+    row.appendChild(acts);
+  }
   return row;
 }
+messagesEl.addEventListener('click', function(e){
+  var btn = e.target && e.target.closest ? e.target.closest('.msg-btn') : null;
+  if(!btn) return;
+  var i = parseInt(btn.getAttribute('data-i'), 10);
+  if(isNaN(i)) return;
+  if(btn.getAttribute('data-act') === 'rephrase') rephraseMessage(i, btn);
+  else speakMessage(i, btn);
+});
 function typingNode(){
   var row = document.createElement('div');
   row.className = 'msg bot';
@@ -1303,7 +1328,7 @@ async function sendMessage(){
   input.value = '';
   resizeInput();
   sendBtn.disabled = true;
-  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  stopTts();
   renderChat();
   renderHistory();
   saveChats();
@@ -1454,25 +1479,155 @@ if(speakToggle){
 }
 applySpeakToggle();
 
-function speakReply(text){
-  if(!cfg.speak || !text) return;
+var ttsAudio = null, ttsUrl = null, ttsLastText = '';
+
+function cleanSpeakText(text){
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[*_`#>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1200);
+}
+function stopTts(){
+  try{ if(ttsAudio){ ttsAudio.pause(); ttsAudio.src = ''; } }catch(e){}
+  ttsAudio = null;
+  try{ if(ttsUrl){ URL.revokeObjectURL(ttsUrl); ttsUrl = null; } }catch(e){}
+  try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+}
+function systemSpeak(text){
   if(!('speechSynthesis' in window)) return;
   try{
-    speechSynthesis.cancel();
-    var clean = String(text)
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/[*_`#>]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 1500);
+    var clean = cleanSpeakText(text);
     if(!clean) return;
+    speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(clean);
-    u.lang = /[àâçéèêëîïôùûüÿœ]/i.test(clean) ? 'fr-FR' : (navigator.language || 'fr-FR');
+    var fr = /[àâçéèêëîïôùûüÿœ]/i.test(clean);
+    u.lang = fr ? 'fr-FR' : (navigator.language || 'fr-FR');
     u.rate = 1; u.pitch = 1;
-    var voices = speechSynthesis.getVoices() || [];
-    for(var i=0;i<voices.length;i++){ if(/^fr/i.test(voices[i].lang)){ u.voice = voices[i]; break; } }
+    var voices = speechSynthesis.getVoices() || [], pick = null, fb = null;
+    for(var i=0;i<voices.length;i++){
+      var v = voices[i];
+      if(!/^fr/i.test(v.lang)) continue;
+      if(!fb) fb = v;
+      if(/google|natural|neural|premium|enhanced|network/i.test(v.name)){ pick = v; break; }
+    }
+    if(pick || fb) u.voice = pick || fb;
     speechSynthesis.speak(u);
   }catch(e){}
+}
+function pcmToWav(b64, rate){
+  var bin = atob(b64), len = bin.length;
+  var buf = new ArrayBuffer(44 + len), v = new DataView(buf);
+  function str(off, s){ for(var i=0;i<s.length;i++) v.setUint8(off + i, s.charCodeAt(i)); }
+  str(0, 'RIFF'); v.setUint32(4, 36 + len, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, len, true);
+  var out = new Uint8Array(buf);
+  for(var i=0;i<len;i++) out[44 + i] = bin.charCodeAt(i);
+  return new Blob([out], { type:'audio/wav' });
+}
+async function binaryPost(url, headers, body){
+  var ctl = new AbortController();
+  var timer = setTimeout(function(){ ctl.abort(); }, 45000);
+  try{
+    var r = await fetch(url, { method:'POST', headers: headers, body: body, signal: ctl.signal });
+    if(!r.ok){
+      var txt = '';
+      try{ txt = await r.text(); }catch(e){}
+      throw new Error('HTTP ' + r.status + (txt ? ' — ' + txt.replace(/\s+/g, ' ').slice(0, 140) : ''));
+    }
+    return await r.blob();
+  }finally{ clearTimeout(timer); }
+}
+async function fetchTtsBlob(text){
+  var svc = svcById(cfg.service);
+  var key = (cfg.savedKeys && cfg.savedKeys[cfg.service]) || cfg.key || '';
+  if(!svc || !key){ throw new Error('sans clé'); }
+  if(svc.id === 'openai'){
+    return binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify({
+      model:'gpt-4o-mini-tts', voice:'nova', input:text, response_format:'mp3',
+      instructions:'Voix féminine française, chaleureuse et naturelle. Débit posé, ton amical, sans ton robotique.'
+    }));
+  }
+  if(svc.id === 'groq'){
+    return binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify({
+      model:'playai-tts', voice:'Celeste-PlayAI', input:text, response_format:'wav'
+    }));
+  }
+  if(svc.kind === 'google'){
+    var blob = await binaryPost(geminiUrl(svc, 'gemini-2.5-flash-preview-tts', key), authHeaders(svc, key), JSON.stringify({
+      contents:[{ parts:[{ text:text }] }],
+      generationConfig:{ responseModalities:['AUDIO'], speechConfig:{ voiceConfig:{ prebuiltVoiceConfig:{ voiceName:'Kore' } } } }
+    }));
+    var txt = await blob.text();
+    var j = {};
+    try{ j = JSON.parse(txt); }catch(e){ throw new Error('réponse TTS illisible'); }
+    var cand = (j.candidates || [])[0] || {};
+    var parts = ((cand.content || {}).parts) || [], inl = null;
+    for(var i=0;i<parts.length;i++){ var p = parts[i]; if(p.inlineData || p.inline_data){ inl = p.inlineData || p.inline_data; break; } }
+    if(!inl || !inl.data) throw new Error('pas d’audio');
+    var mt = String(inl.mimeType || inl.mime_type || ''), rate = 24000, mm = mt.match(/rate=(\d+)/);
+    if(mm) rate = parseInt(mm[1], 10);
+    return pcmToWav(inl.data, rate);
+  }
+  throw new Error('voix neuronale indisponible');
+}
+function playTtsBlob(blob, text){
+  stopTts();
+  ttsLastText = text || '';
+  try{
+    ttsUrl = URL.createObjectURL(blob);
+    ttsAudio = new Audio(ttsUrl);
+    var p = ttsAudio.play();
+    if(p && p.catch) p.catch(function(){ systemSpeak(ttsLastText); });
+  }catch(e){ systemSpeak(ttsLastText); }
+}
+function speakText(text, force, btn){
+  if(!force && !cfg.speak) return;
+  var clean = cleanSpeakText(text);
+  if(!clean) return;
+  stopTts();
+  if(btn) btn.disabled = true;
+  fetchTtsBlob(clean).then(function(blob){
+    playTtsBlob(blob, clean);
+  }).catch(function(){
+    systemSpeak(clean);
+  }).then(function(){
+    if(btn) btn.disabled = false;
+  });
+}
+function speakReply(text){ speakText(text, false); }
+function speakMessage(idx, btn){
+  var chat = currentChat();
+  if(!chat || !chat.messages[idx]) return;
+  speakText(chat.messages[idx].content, true, btn);
+}
+async function rephraseMessage(idx, btn){
+  var chat = currentChat();
+  if(!chat || !chat.messages[idx]) return;
+  var svc = svcById(cfg.service);
+  var key = keyForService(cfg.service) || cfg.key || '';
+  if(!svc || !key){ openPanel(); toast('Choisissez un service et une clé.'); return; }
+  var m = chat.messages[idx];
+  var label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Reformulation…';
+  try{
+    var out = await chatCall(svc, key, cfg.model, [{
+      role:'user',
+      content: "Reformule le message suivant autrement. Garde le même sens, la même longueur et la même langue. Réponds uniquement par le message reformulé.\n\n" + m.content
+    }], "Tu réécris les messages de l'assistante Nova. Même sens, mots différents, style naturel. Aucun commentaire autour du texte.", 900);
+    out = String(out || '').trim();
+    if(!out) throw new Error('réponse vide');
+    m.content = out;
+    saveChats();
+    renderChat();
+    toast('Message reformulé.');
+  }catch(e){
+    btn.disabled = false; btn.textContent = label;
+    toast('Reformulation impossible : ' + (e.message || 'erreur'));
+  }
 }
 
 function blobToBase64(blob){
@@ -1489,6 +1644,16 @@ function pickAudioMime(){
   for(var i=0;i<list.length;i++){ try{ if(MediaRecorder.isTypeSupported(list[i])) return list[i]; }catch(e){} }
   return '';
 }
+var STT_PROMPT = "Tu es un moteur de reconnaissance vocale. Tu reçois un fichier audio. Écris uniquement les mots exacts prononcés, dans l'ordre, en français, avec une ponctuation minimale. Ne reformule pas, ne corrige pas, ne réponds jamais au contenu du message, n'ajoute ni commentaire ni guillemets. Garde les mots familiers, l'argot et les hésitations. Si l'audio est vide ou inaudible, réponds exactement : (silence)";
+var STT_HINT = "Conversation familière en français : salut mon pote, ça dit quoi, ouais, franchement, du coup.";
+function cleanTranscript(t){
+  t = String(t || '').trim();
+  t = t.replace(/```[a-z]*/gi, '').trim();
+  t = t.replace(/^["'«“\s]+|["'»”\s]+$/g, '').trim();
+  t = t.replace(/^(transcription|texte|résultat|voici)\s*:\s*/i, '').trim();
+  if(/^\((silence|vide|inaudible|aucun son)\)$/i.test(t)) return '';
+  return t;
+}
 function providerCanTranscribe(){
   var svc = svcById(cfg.service);
   return !!svc && (svc.kind === 'google' || svc.id === 'openai' || svc.id === 'groq');
@@ -1501,22 +1666,33 @@ async function transcribeBlob(blob){
     var data = await blobToBase64(blob);
     var body = { contents:[{ role:'user', parts:[
       { inline_data:{ mime_type: blob.type || 'audio/webm', data: data } },
-      { text: "Transcris mot pour mot ce qui est dit, dans la langue d'origine, sans commentaire. Si l'audio est inaudible, renvoie une chaîne vide." }
-    ]}], generationConfig:{ maxOutputTokens:300, temperature:0 } };
+      { text: STT_PROMPT }
+    ]}], generationConfig:{ maxOutputTokens: 600, temperature: 0, responseMimeType: 'text/plain' } };
     var r = await req(geminiUrl(svc, cfg.model || 'gemini-2.5-flash', key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(body) }, 60000);
     if(!r.ok) throw new Error(errMessage(r));
     var j = r.json || {};
     var cand = (j.candidates || [])[0] || {};
-    return (((cand.content || {}).parts) || []).map(function(p){ return p.text || ''; }).join('').trim();
+    var rawAudioText = (((cand.content || {}).parts) || []).map(function(p){ return p.text || ''; }).join(' ');
+    var resText = cleanTranscript(rawAudioText);
+    if(resText) return resText;
+    throw new Error('Google AI n’a rien transcrit. Utilisez OpenAI ou Groq.');
   }
-  var model = svc.id === 'groq' ? 'whisper-large-v3-turbo' : 'whisper-1';
-  var fd = new FormData();
-  fd.append('file', blob, /mp4/.test(blob.type) ? 'dictee.m4a' : 'dictee.webm');
-  fd.append('model', model);
-  fd.append('language', 'fr');
-  var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 60000);
-  if(!rr.ok) throw new Error(errMessage(rr));
-  return String((rr.json || {}).text || '').trim();
+  var models = svc.id === 'groq' ? ['whisper-large-v3', 'whisper-large-v3-turbo'] : ['gpt-4o-mini-transcribe', 'whisper-1'];
+  var lastErr = null;
+  for(var mi=0; mi<models.length; mi++){
+    try{
+      var fd = new FormData();
+      fd.append('file', blob, /mp4/.test(blob.type) ? 'dictee.m4a' : 'dictee.webm');
+      fd.append('model', models[mi]);
+      fd.append('language', 'fr');
+      fd.append('prompt', STT_HINT);
+      fd.append('response_format', 'json');
+      var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 60000);
+      if(!rr.ok){ lastErr = new Error(errMessage(rr)); continue; }
+      return cleanTranscript((rr.json || {}).text || '');
+    }catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('Transcription impossible.');
 }
 function recognitionOnce(){
   return new Promise(function(resolve, reject){
@@ -1562,7 +1738,7 @@ async function startDictation(){
   try{
     dict.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
     var mime = pickAudioMime();
-    var mr = new MediaRecorder(dict.stream, mime ? { mimeType: mime } : undefined);
+    var mr = new MediaRecorder(dict.stream, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : { audioBitsPerSecond: 128000 });
     dict.recorder = mr; dict.chunks = [];
     mr.ondataavailable = function(e){ if(e.data && e.data.size) dict.chunks.push(e.data); };
     mr.onstop = async function(){
@@ -2062,6 +2238,8 @@ checkForUpdate();
       <button class="btn primary" id="micRetry">Demander l'accès</button>
     </div>
     <p class="mic-alt" id="micHelpAlt">Si le micro reste bloqué : enregistrez avec le dictaphone du téléphone. Nova transcrira le fichier audio.</p>
+    <p class="mic-alt">Sans micro dans l'appli : ouvrez <b>rxzen-exp.github.io/AI-Chat</b> dans Chrome. Le micro y fonctionne.</p>
+    <p class="mic-alt">Pour une dictée fidèle, choisissez OpenAI ou Groq : ce sont de vrais moteurs de transcription. Google AI reformule souvent.</p>
   </div>
 </div>
 
