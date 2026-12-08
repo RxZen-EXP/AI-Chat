@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.1.5">
+<meta name="app-version" content="1.1.6">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -196,6 +196,7 @@ footer{flex:0 0 auto;padding:10px 16px calc(14px + env(safe-area-inset-bottom))}
 .mic-card ol{margin:0 0 16px;padding-left:20px;font-size:13px;line-height:1.75;color:#cfc7e8}
 .mic-card b{color:#fff}
 .mic-actions{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap}
+.mic-alt{margin:12px 0 0 !important;font-size:11.5px !important;color:#8f89a6 !important;line-height:1.5 !important}
 .hint{max-width:790px;margin:7px auto 0;text-align:center;font-size:11px;color:#6b6591}
 
 /* ---------- feuilles (paramètres / personnalisation) ---------- */
@@ -1552,9 +1553,10 @@ async function startDictation(){
   if(!svc || !key){ openPanel(); toast("Choisissez d'abord un service et une clé."); return; }
   dict.busy = true;
   if(micBtn) micBtn.classList.add('rec');
-  if(!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
-    try{ putTranscript(await recognitionOnce()); }
-    catch(e){ dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); toast(e.message || 'Dictée impossible.'); }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+    dict.busy = false; if(micBtn) micBtn.classList.remove('rec');
+    showMicHelp();
+    if(micHelpNote) micHelpNote.textContent = "Cette application ne donne pas accès au microphone. Appuyez sur Dictaphone : enregistrez avec le téléphone, Nova transcrira le fichier audio.";
     return;
   }
   try{
@@ -1614,6 +1616,7 @@ function micPermissionState(){
 }
 function showMicHelp(err){
   if(!micHelp){ toast("Le micro est bloqué : autorisez-le dans les réglages du téléphone."); return; }
+  nativeAskMic();
   micHelp.classList.add('open');
   micHelp.setAttribute('aria-hidden', 'false');
   micPermissionState().then(function(state){
@@ -1632,6 +1635,55 @@ function hideMicHelp(){
   micHelp.setAttribute('aria-hidden', 'true');
 }
 if(micHelpClose) micHelpClose.addEventListener('click', hideMicHelp);
+
+/* Certaines applis WebView exposent un pont natif : on tente de lui demander le micro. */
+function nativeAskMic(){
+  var bridges = ['Android','AndroidBridge','app','NativeBridge','JSBridge'];
+  var calls = ['requestMicrophone','requestPermission','requestPermissions','askPermission','openSettings'];
+  for(var i=0;i<bridges.length;i++){
+    var b = window[bridges[i]];
+    if(!b) continue;
+    for(var j=0;j<calls.length;j++){
+      if(typeof b[calls[j]] === 'function'){
+        try{ b[calls[j]]('android.permission.RECORD_AUDIO'); return true; }catch(e){}
+      }
+    }
+  }
+  return false;
+}
+
+var micFile = $('micFile'), micFileBtn = $('micFileBtn');
+if(micFileBtn) micFileBtn.addEventListener('click', function(){
+  if(!providerCanTranscribe()){
+    if(micHelpNote) micHelpNote.textContent = 'Choisissez OpenAI, Groq ou Google AI dans les paramètres pour transcrire un fichier audio.';
+  }
+  if(micFile) micFile.click();
+});
+if(micFile){
+  micFile.addEventListener('change', function(){
+    var file = micFile.files && micFile.files[0];
+    if(file) transcribeAudioFile(file);
+  });
+}
+async function transcribeAudioFile(file){
+  if(!file) return;
+  if(!providerCanTranscribe()){ toast('Choisissez OpenAI, Groq ou Google AI dans les paramètres.'); return; }
+  if(file.size > 24 * 1024 * 1024){ toast('Fichier trop lourd : 24 Mo maximum.'); return; }
+  hideMicHelp();
+  toast('Transcription…');
+  try{
+    var text = await transcribeBlob(file);
+    text = String(text || '').trim();
+    if(!text){ toast("Je n'ai rien compris dans cet audio."); return; }
+    input.value = input.value.trim() ? (input.value.replace(/\s+$/, '') + ' ' + text) : text;
+    resizeInput(); updateSendState(); input.focus();
+    toast('Transcription prête.');
+  }catch(e){
+    toast('Transcription impossible : ' + (e.message || 'erreur') + '.');
+  }finally{
+    try{ micFile.value = ''; }catch(e){}
+  }
+}
 if(micHelp) micHelp.addEventListener('click', function(e){ if(e.target === micHelp) hideMicHelp(); });
 if(micRetryBtn) micRetryBtn.addEventListener('click', function(){
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
@@ -1641,6 +1693,7 @@ if(micRetryBtn) micRetryBtn.addEventListener('click', function(){
   var label = micRetryBtn.textContent;
   micRetryBtn.disabled = true;
   micRetryBtn.textContent = 'Demande en cours…';
+  nativeAskMic();
   navigator.mediaDevices.getUserMedia({ audio:true }).then(function(stream){
     try{ stream.getTracks().forEach(function(t){ t.stop(); }); }catch(e){}
     hideMicHelp();
@@ -1992,6 +2045,8 @@ checkForUpdate();
 
 })();
 </script>
+<input type="file" id="micFile" accept="audio/*" hidden>
+
 <div id="micHelp" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Accès au microphone">
   <div class="mic-card">
     <h3>Micro bloqué</h3>
@@ -2003,8 +2058,10 @@ checkForUpdate();
     </ol>
     <div class="mic-actions">
       <button class="btn" id="micHelpClose">Fermer</button>
+      <button class="btn" id="micFileBtn">Dictaphone</button>
       <button class="btn primary" id="micRetry">Demander l'accès</button>
     </div>
+    <p class="mic-alt" id="micHelpAlt">Si le micro reste bloqué : enregistrez avec le dictaphone du téléphone. Nova transcrira le fichier audio.</p>
   </div>
 </div>
 
