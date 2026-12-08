@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.6">
+<meta name="app-version" content="1.2.7">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -1699,17 +1699,61 @@ function systemSpeak(text, onEnd){
   }catch(e){ if(onEnd) onEnd(); }
 }
 try{ if('speechSynthesis' in window) speechSynthesis.getVoices(); }catch(e){}
-function pcmToWav(b64, rate){
-  var bin = atob(b64), len = bin.length;
+var ttsLastFormat = '';
+function pcmToWav(b64, rate, channels){
+  var bin = atob(String(b64 || '')), len = bin.length, ch = channels || 1;
   var buf = new ArrayBuffer(44 + len), v = new DataView(buf);
   function str(off, s){ for(var i=0;i<s.length;i++) v.setUint8(off + i, s.charCodeAt(i)); }
   str(0, 'RIFF'); v.setUint32(4, 36 + len, true); str(8, 'WAVE'); str(12, 'fmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
   str(36, 'data'); v.setUint32(40, len, true);
   var out = new Uint8Array(buf);
   for(var i=0;i<len;i++) out[44 + i] = bin.charCodeAt(i);
   return new Blob([out], { type:'audio/wav' });
+}
+function pcmScore(bytes, little){
+  var n = Math.min(bytes.length, 6000) & ~1;
+  if(n < 64) return 0;
+  var sum = 0, prev = 0;
+  for(var i=0;i<n;i+=2){
+    var v = little ? (bytes[i] | (bytes[i+1] << 8)) : ((bytes[i] << 8) | bytes[i+1]);
+    if(v > 32767) v -= 65536;
+    sum += Math.abs(v - prev);
+    prev = v;
+  }
+  return sum / (n / 2);
+}
+/* Le fournisseur peut renvoyer du PCM brut, un WAV complet ou du MP3.
+   On regarde d'abord les premiers octets : emballer un WAV dans un WAV
+   donne exactement le grésillement entendu. */
+function audioBlobFromBase64(b64, mime){
+  var bin = atob(String(b64 || ''));
+  var len = bin.length, bytes = new Uint8Array(len);
+  for(var i=0;i<len;i++) bytes[i] = bin.charCodeAt(i);
+  var head = len > 4 ? String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) : '';
+  var low = String(mime || '').toLowerCase();
+  if(head === 'RIFF') return new Blob([bytes], { type:'audio/wav' });
+  if(head === 'OggS') return new Blob([bytes], { type:'audio/ogg' });
+  if(head === 'fLaC') return new Blob([bytes], { type:'audio/flac' });
+  if(head === 'ID3' || (len > 1 && bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0)) return new Blob([bytes], { type:'audio/mpeg' });
+  if(/mpeg|mp3/.test(low)) return new Blob([bytes], { type:'audio/mpeg' });
+  if(/wav/.test(low)) return new Blob([bytes], { type:'audio/wav' });
+  if(/ogg|opus/.test(low)) return new Blob([bytes], { type:'audio/ogg' });
+  var m = low.match(/rate=(\d+)/);
+  var rate = m ? parseInt(m[1], 10) : 24000;
+  var ch = /stereo|channels\s*=\s*2/.test(low) ? 2 : 1;
+  // Certains serveurs renvoient le PCM en gros-boutiste : le WAV est alors
+  // du bruit. On mesure la régularité des échantillons et on choisit le bon ordre.
+  var scoreLE = pcmScore(bytes, true), scoreBE = pcmScore(bytes, false);
+  if(scoreBE < scoreLE * 0.75){
+    var sw = new Uint8Array(len);
+    for(var j=0;j+1<len;j+=2){ sw[j] = bytes[j+1]; sw[j+1] = bytes[j]; }
+    var str = '';
+    for(var q=0;q<len;q++) str += String.fromCharCode(sw[q]);
+    return pcmToWav(btoa(str), rate, ch);
+  }
+  return pcmToWav(b64, rate, ch);
 }
 async function binaryPost(url, headers, body){
   var ctl = new AbortController();
@@ -1741,19 +1785,28 @@ async function googleTts(svc, key, text){
       var parts = ((cand.content || {}).parts) || [], inl = null;
       for(var p=0;p<parts.length;p++){ var it = parts[p]; if(it.inlineData || it.inline_data){ inl = it.inlineData || it.inline_data; break; } }
       if(!inl || !inl.data) throw new Error('pas d’audio');
-      var mt = String(inl.mimeType || inl.mime_type || ''), rate = 24000, mm = mt.match(/rate=(\d+)/);
-      if(mm) rate = parseInt(mm[1], 10);
-      return pcmToWav(inl.data, rate);
+      var mt = String(inl.mimeType || inl.mime_type || '');
+      ttsLastFormat = mt || 'audio brut';
+      return audioBlobFromBase64(inl.data, mt);
     }catch(e){ last = e; }
   }
   throw last || new Error('voix Google indisponible');
 }
 async function ttsFrom(svc, key, text){
   if(svc.id === 'openai'){
-    return binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify({
-      model:'gpt-4o-mini-tts', voice:'nova', input:text, response_format:'mp3',
-      instructions:'Voix féminine française, chaleureuse et naturelle. Débit posé, ton amical, sans ton robotique.'
-    }));
+    // gpt-4o-mini-tts s'arrête le 6 janvier 2027 : tts-1 prend le relais
+    var lastOa = null;
+    for(var k=0;k<2;k++){
+      try{
+        var bodyOa = k === 0
+          ? { model:'gpt-4o-mini-tts', voice:'nova', input:text, response_format:'mp3',
+              instructions:'Voix féminine française, chaleureuse et naturelle. Débit posé, ton amical, sans ton robotique.' }
+          : { model:'tts-1', voice:'nova', input:text, response_format:'mp3' };
+        ttsLastFormat = bodyOa.model;
+        return await binaryPost(svc.base + '/audio/speech', authHeaders(svc, key), JSON.stringify(bodyOa));
+      }catch(e){ lastOa = e; }
+    }
+    throw lastOa || new Error('voix OpenAI indisponible');
   }
   if(svc.id === 'groq'){
     // playai-tts a été arrêté le 31 décembre 2025 : Orpheus le remplace
@@ -2528,11 +2581,12 @@ var ttsTestBtn = $('ttsTest'), ttsTestNote = $('ttsTestNote');
 if(ttsTestBtn) ttsTestBtn.addEventListener('click', async function(){
   if(ttsTestNote) ttsTestNote.textContent = 'Test en cours…';
   try{
+    ttsLastFormat = '';
     var blob = await fetchTtsBlob('Bonjour, je suis Nova. Ma voix fonctionne.');
     var url = URL.createObjectURL(blob);
     var a = new Audio(url);
     await a.play();
-    if(ttsTestNote) ttsTestNote.textContent = 'Voix OK : ' + Math.round(blob.size / 1024) + ' Ko.';
+    if(ttsTestNote) ttsTestNote.textContent = 'Voix OK : ' + Math.round(blob.size / 1024) + ' Ko — ' + (ttsLastFormat || blob.type) + '.';
   }catch(e){
     if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + (e.message || 'erreur');
   }
@@ -2557,7 +2611,7 @@ async function transcribeBlob(blob){
     throw new Error('Google AI n’a rien transcrit. Utilisez OpenAI ou Groq.');
   }
   // turbo d'abord : même qualité sur de la voix, deux à trois fois plus rapide
-  var models = svc.id === 'groq' ? ['whisper-large-v3-turbo', 'whisper-large-v3'] : ['gpt-4o-mini-transcribe', 'whisper-1'];
+  var models = svc.id === 'groq' ? ['whisper-large-v3-turbo', 'whisper-large-v3'] : ['gpt-4o-mini-transcribe', 'whisper-1', 'gpt-transcribe'];
   var lastErr = null;
   for(var mi=0; mi<models.length; mi++){
     try{
