@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.4.0">
+<meta name="app-version" content="1.4.1">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -861,7 +861,7 @@ async function checkForUpdate(){
     var html = await fetchRemoteHtml();
     var v = metaVersion(html);
     if(!v) return;
-    var same = !verGt(v, VERSION) && hashStr(html) !== localHtmlHash();
+    var same = !verGt(v, VERSION) && contentChanged(html);
     if(verGt(v, VERSION) || same) showUpdate(v, html, same);
   }catch(e){}
 }
@@ -871,7 +871,7 @@ async function checkForUpdate(){
    quelques octets au lieu de 210 Ko : on envoie l'ETag de la dernière lecture.
    Rien n'est affiché deux fois, et tout s'arrête quand l'appli est en fond. */
 var RAW_URL = 'https://raw.githubusercontent.com/'+OWNER+'/'+REPO+'/'+BRANCH+'/'+FILE;
-var upd = { timer:null, busy:false, fails:0, polls:0, lastAt:0, etag:'', seen:'', dismiss:'', localHash:'', remoteHash:'' };
+var upd = { timer:null, busy:false, fails:0, polls:0, lastAt:0, etag:'', seen:'', dismiss:'', localSig:'', remoteSig:'', sigHtml:null, remoteHash:'' };
 function hashStr(s){
   s = String(s || '');
   var h = 2166136261, i;
@@ -881,11 +881,47 @@ function hashStr(s){
   }
   return h.toString(16) + ':' + s.length;
 }
-function localHtmlHash(){
-  if(!upd.localHash){
-    try{ upd.localHash = hashStr(document.documentElement.outerHTML); }catch(e){ upd.localHash = '0:0'; }
+/* Empreinte du code, pas de la page vivante : le DOM change sans arrêt
+   (messages, classes, textes). Le comparer au fichier publié donnait un faux
+   « nouvelle version » à chaque rechargement, donc un bandeau qui revient
+   sans fin. On ne hache donc que ce que l'appli ne modifie jamais :
+   balises app-*, feuilles de style et script. */
+function srcSigFromDoc(doc){
+  var out = [], i, list;
+  try{
+    list = doc.querySelectorAll('meta[name^="app-"]');
+    for(i=0;i<list.length;i++) out.push('m:' + (list[i].getAttribute('name')||'') + '=' + (list[i].getAttribute('content')||''));
+    list = doc.querySelectorAll('script');
+    for(i=0;i<list.length;i++) if(!list[i].getAttribute('src')) out.push('j:' + list[i].textContent);
+    list = doc.querySelectorAll('style');
+    for(i=0;i<list.length;i++) out.push('c:' + list[i].textContent);
+  }catch(e){ return ''; }
+  return out.length ? hashStr(out.join('\n')) : '';
+}
+function localSrcSig(){
+  if(!upd.localSig){
+    try{ upd.localSig = srcSigFromDoc(document); }catch(e){ upd.localSig = ''; }
   }
-  return upd.localHash;
+  return upd.localSig;
+}
+function remoteSrcSig(html){
+  if(html === upd.sigHtml) return upd.remoteSig;   // même texte : on réutilise
+  try{ upd.remoteSig = srcSigFromDoc(new DOMParser().parseFromString(html, 'text/html')); }
+  catch(e){ upd.remoteSig = ''; }
+  upd.sigHtml = html;
+  return upd.remoteSig;
+}
+function installedVersion(){
+  var s = lsGet(K.self, null);
+  return (s && s.version) ? s.version : '';
+}
+/* Vrai seulement si le fichier publié contient un autre code que celui qui tourne. */
+function contentChanged(html){
+  if((metaVersion(html) || VERSION) !== VERSION) return false;   // fichier plus ancien : on ne propose rien
+  var rs = remoteSrcSig(html), ls = localSrcSig();
+  if(!rs || !ls || rs === ls) return false;
+  if(installedVersion() === VERSION) return false;   // copie déjà installée : rien à proposer
+  return true;
 }
 function renderUpdNote(){
   var el = document.getElementById('updNote');
@@ -916,7 +952,7 @@ async function pollRemote(){
     var remote = hashStr(html);
     var v = metaVersion(html) || VERSION;
     var newer = verGt(v, VERSION);
-    var same = !newer && remote !== localHtmlHash();
+    var same = !newer && contentChanged(html);
     upd.remoteHash = remote;
     if(!newer && !same) return;
     var key = v + '|' + remote;
@@ -995,7 +1031,7 @@ async function rebootWithHtml(html, version, onFail){
 function applyUpdate(version, html){
   banner.classList.remove('show');
   pendingUpdate = null;
-  upd.localHash = hashStr(html);
+  upd.localSig = remoteSrcSig(html);   // le nouveau code remplace l'ancien
   upd.etag = '';
   upd.dismiss = '';
   var persisted = false;
@@ -1018,7 +1054,7 @@ document.getElementById('installBtn').addEventListener('click', async function()
     if(!up || !up.html){
       var html = await fetchRemoteHtml();
       var v = metaVersion(html) || VERSION;
-      if(!verGt(v, VERSION) && upd.remoteHash === hashStr(html)){
+      if(!verGt(v, VERSION) && !contentChanged(html)){
         toast('Vous êtes déjà à jour.');
         banner.classList.remove('show');
         btn.disabled = false;
