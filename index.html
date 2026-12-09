@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.6.0">
+<meta name="app-version" content="1.6.1">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -3132,6 +3132,12 @@ function voiceNext(){
     if(voiceOut.timer) clearTimeout(voiceOut.timer);
     voiceOut.timer = setTimeout(advance, ms || 12000);
   }
+  /* moteur « voix du téléphone » : pas de synthèse, donc aucune erreur */
+  if(ttsEngine() === 'phone'){
+    systemSpeak(text, advance);
+    guard(Math.min(25000, 1400 + text.length * 110));
+    return;
+  }
   // la phrase suivante part au fournisseur pendant que celle-ci se joue
   if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
   guard(kok.state === 'ready' ? 12000 : 180000);   // le premier chargement du modèle peut être long
@@ -3141,7 +3147,7 @@ function voiceNext(){
       voiceOut.fails = (voiceOut.fails || 0) + 1;
       if(voiceOut.fails >= 1 && !voiceOut.told){
         voiceOut.told = true;
-        toast('Voix neuronale indisponible : voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
+        toast('Voix Kokoro indisponible : Nova lit avec la voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
       }
       systemSpeak(text, advance);
       guard(Math.min(25000, 1400 + text.length * 110));
