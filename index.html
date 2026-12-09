@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.8.6">
+<meta name="app-version" content="1.9.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -729,9 +729,11 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         <p class="status" id="ttsTestNote"></p>
         <label class="lbl" for="ttsEngineSel" style="display:block;margin-top:16px">Moteur vocal</label>
         <div class="select"><select id="ttsEngineSel" aria-label="Moteur vocal">
-          <option value="kokoro">Kokoro, sur le téléphone</option>
+          <option value="online">Voix en ligne, tout de suite</option>
           <option value="phone">Voix du téléphone</option>
+          <option value="kokoro">Kokoro, sur le téléphone</option>
         </select></div>
+        <p class="status" id="ttsEngineNote"></p>
         <label class="switch-row" for="kokPreloadToggle" style="margin-top:12px">
           <span>Charger la voix au démarrage</span>
           <span class="switch" id="kokPreloadSwitch"><input type="checkbox" id="kokPreloadToggle"><i></i></span>
@@ -2011,7 +2013,7 @@ if(!cfg.models) cfg.models = {};
 if(!Array.isArray(cfg.shortcuts)) cfg.shortcuts = DEFAULT_SHORTCUTS.slice();
 if(!cfg.voice) cfg.voice = 'Kore';
 if(!cfg.rate) cfg.rate = 1;
-if(cfg.ttsEngine !== 'phone') cfg.ttsEngine = 'kokoro';
+if(cfg.ttsEngine !== 'phone' && cfg.ttsEngine !== 'online') cfg.ttsEngine = 'kokoro';
 if(cfg.kokPreload !== false) cfg.kokPreload = true;
 if(!cfg.kvoice) cfg.kvoice = 'ff_siwis';
 var chats = lsGet(K.chats, []) || [];
@@ -2805,6 +2807,7 @@ if(speakToggle){
     applySpeakToggle();
     /* on prépare le modèle tout de suite : le premier message s'ouvre plus vite */
     if(cfg.speak && ttsEngine() === 'kokoro') kokInit().catch(function(){});
+    if(cfg.speak) autoPickEngine();
   });
 }
 applySpeakToggle();
@@ -3203,8 +3206,11 @@ function kokInit(){
     kokTouch();
     return kok;
   }, function(e){
+    var msg = (e && e.message) || 'erreur';
+    /* libération volontaire du moteur : ce n'est pas une panne */
+    if(/annul/i.test(msg)){ kok.loading = null; throw e; }
     kok.state = 'error';
-    kok.err = (e && e.message) || 'erreur';
+    kok.err = msg;
     kok.loading = null;
     /* Le worker garde la mémoire du modèle raté. On le ferme : la prochaine
        tentative part d'un tas WebAssembly neuf. */
@@ -3263,7 +3269,7 @@ function kokPreload(){
   setTimeout(function(){
     if(document.hidden) return;
     /* on laisse l'appli finir de charger : la mémoire est plus libre */
-    kokInit().catch(function(e){ logError('voix au démarrage', e); });
+    kokInit().catch(function(e){ if(!/annul/i.test(String((e && e.message) || ''))) logError('voix au démarrage', e); });
   }, 12000);
 }
 /* ---------- synthèse ---------- */
@@ -3331,6 +3337,131 @@ async function kokoroBlob(text){
   return kokWav(all);
 }
 function ttsEngine(){ return (cfg && cfg.ttsEngine) || 'kokoro'; }
+/* ---------- voix en ligne (rapide) ----------
+   Kokoro demande 30 à 90 s par phrase sur un petit téléphone. La voix en
+   ligne répond en une à deux secondes avec la clé Google ou OpenAI déjà
+   enregistrée dans l'appli. */
+function cloudTtsSpec(){
+  function k(id){ return (cfg.savedKeys && cfg.savedKeys[id]) || (cfg.service === id ? (cfg.key || '') : '') || ''; }
+  var g = k('google'); if(g) return { id:'google', key:g };
+  var o = k('openai'); if(o) return { id:'openai', key:o };
+  return null;
+}
+function cloudTtsReady(){ return !!cloudTtsSpec(); }
+function cloudTtsName(){ var s = cloudTtsSpec(); return s ? (s.id === 'google' ? 'Google' : 'OpenAI') : ''; }
+function pcmWav(bin, rate){
+  var n = bin.length >> 1, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  function str(off, s){ for(var i=0;i<s.length;i++) v.setUint8(off + i, s.charCodeAt(i)); }
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, n * 2, true);
+  for(var i=0;i<n;i++){
+    var s = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8);
+    if(s > 32767) s -= 65536;
+    v.setInt16(44 + i * 2, s, true);
+  }
+  return new Blob([buf], { type:'audio/wav' });
+}
+function binToU8(bin){
+  var a = new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) a[i] = bin.charCodeAt(i);
+  return a;
+}
+async function cloudTtsBlob(text){
+  var clean = cleanSpeakText(text);
+  if(!clean) throw new Error('texte vide');
+  var spec = cloudTtsSpec();
+  if(!spec) throw new Error('aucune clé pour la voix en ligne');
+  var t0 = Date.now(), blob = null;
+  var ctrl = new AbortController();
+  var to = setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, 20000);
+  try{
+    if(spec.id === 'google'){
+      var models = ['gemini-2.5-flash-tts', 'gemini-2.5-flash-preview-tts'];
+      var last = null;
+      for(var mi=0; mi<models.length && !blob; mi++){
+        var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + models[mi] +
+          ':generateContent?key=' + encodeURIComponent(cleanKey(spec.key));
+        var body = { contents:[{ parts:[{ text: clean }] }],
+          generationConfig:{ responseModalities:['AUDIO'],
+            speechConfig:{ voiceConfig:{ prebuiltVoiceConfig:{ voiceName: (cfg.ttsVoice || 'Kore') } } } } };
+        var r = await fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body), signal: ctrl.signal });
+        var j = null;
+        try{ j = await r.json(); }catch(e){}
+        if(!r.ok){
+          last = new Error('Google : ' + String((j && j.error && j.error.message) || ('HTTP ' + r.status)).slice(0, 140));
+          if(r.status === 404 || r.status === 400) continue;
+          throw last;
+        }
+        var part = ((((j && j.candidates) || [])[0] || {}).content || {}).parts || [];
+        var inl = (part[0] && (part[0].inlineData || part[0].inline_data)) || {};
+        if(!inl.data) throw new Error('Google : réponse sans son');
+        var bin = atob(inl.data);
+        var mime = String(inl.mimeType || inl.mime_type || '');
+        var rate = parseInt((mime.match(/rate=(\d+)/) || [])[1] || '24000', 10);
+        /* requête simple : Google renvoie déjà un WAV complet */
+        blob = (bin.slice(0, 4) === 'RIFF') ? new Blob([binToU8(bin)], { type:'audio/wav' }) : pcmWav(bin, rate);
+      }
+      if(!blob) throw last || new Error('Google : voix indisponible');
+    }else{
+      var oModels = ['gpt-4o-mini-tts', 'tts-1'];
+      var oLast = null;
+      for(var oi=0; oi<oModels.length && !blob; oi++){
+        var r2 = await fetch('https://api.openai.com/v1/audio/speech', {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + cleanKey(spec.key) },
+          body: JSON.stringify({ model:oModels[oi], voice:'nova', input: clean, response_format:'mp3' }),
+          signal: ctrl.signal
+        });
+        if(!r2.ok){
+          var txt = '';
+          try{ txt = await r2.text(); }catch(e){}
+          oLast = new Error('OpenAI : ' + String(txt || ('HTTP ' + r2.status)).slice(0, 140));
+          if(r2.status === 400 || r2.status === 404) continue;
+          throw oLast;
+        }
+        blob = await r2.blob();
+      }
+      if(!blob) throw oLast || new Error('OpenAI : voix indisponible');
+    }
+  }catch(e){
+    if(e && (e.name === 'AbortError' || /abort/i.test(String(e.message)))) throw new Error('voix en ligne : aucune réponse en 20 s');
+    throw e;
+  }finally{ clearTimeout(to); }
+  if(!blob || !blob.size) throw new Error('voix en ligne : son vide');
+  ttsLastFormat = 'En ligne · ' + (Math.round((Date.now() - t0) / 100) / 10) + ' s';
+  try{ NLOG.info('voix', 'voix en ligne ' + (Math.round((Date.now() - t0) / 100) / 10) + ' s'); }catch(e){}
+  return blob;
+}
+/* Un téléphone sans moteur vocal n'a aucune voix à offrir : on prend la voix
+   en ligne tout de suite, sans attendre. */
+function autoPickEngine(){
+  if(cfg.ttsManual) return false;
+  var hasSynth = false;
+  try{ hasSynth = ('speechSynthesis' in window); }catch(e){}
+  if(hasSynth) return false;
+  var es = $('ttsEngineSel');
+  if(cloudTtsReady()){
+    if(ttsEngine() === 'online') return false;
+    cfg.ttsEngine = 'online';
+    saveCfg();
+    if(es) es.value = 'online';
+    try{ kokNote('Voix en ligne : ce téléphone n’a pas de voix.', -1); }catch(e){}
+    try{ NLOG.info('voix', 'Téléphone sans voix : lecture par ' + cloudTtsName()); }catch(e){}
+    return true;
+  }
+  /* ni voix locale ou en ligne : on revient à Kokoro au lieu de rester muet */
+  if(ttsEngine() === 'phone'){
+    cfg.ttsEngine = 'kokoro';
+    saveCfg();
+    if(es) es.value = 'kokoro';
+    try{ kokNote('Ce téléphone n’a pas de voix : retour à Kokoro.', -1); }catch(e){}
+  }
+  return false;
+}
+setTimeout(autoPickEngine, 4000);
 function anyPhoneVoice(){
   try{ return ('speechSynthesis' in window) && (speechSynthesis.getVoices() || []).length > 0; }catch(e){ return false; }
 }
@@ -3366,25 +3497,48 @@ function frPhoneVoice(askLater){
 /* Kokoro ne calcule qu'un fil : sur un petit téléphone, une phrase met
    une à deux minutes. La voix du téléphone, elle, sort tout de suite. */
 function kokToPhone(why){
-  if(kok.noAuto || ttsEngine() === 'phone') return false;
+  if(cfg.ttsManual) return false;
   kok.slowWhy = why;
   var v = frPhoneVoice(true);
-  /* Même sans voix française trouvée, on passe à la voix du téléphone :
-     Android lit le français avec son moteur par défaut. Rester sur un
-     moteur à 35 s de calcul, c'est ne rien entendre du tout. */
   var list = 0;
   try{ list = (speechSynthesis.getVoices() || []).length; }catch(e){}
-  cfg.ttsEngine = 'phone';
-  saveCfg();
-  var es = $('ttsEngineSel'); if(es) es.value = 'phone';
-  try{ kokNote('Voix du téléphone : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
-  try{ toast('Voix du téléphone choisie : elle parle tout de suite.'); }catch(e){}
-  try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix du téléphone' + (v ? ' ' + v.name : ' par défaut') + ', ' + list + ' voix'); }catch(e){}
-  kokRelease(true);
-  return true;
+  var es = $('ttsEngineSel');
+  if(list > 0 && ttsEngine() !== 'phone'){
+    cfg.ttsEngine = 'phone';
+    saveCfg();
+    if(es) es.value = 'phone';
+    try{ kokNote('Voix du téléphone : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
+    try{ toast('Voix du téléphone choisie : elle parle tout de suite.'); }catch(e){}
+    try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix du téléphone' + (v ? ' ' + v.name : '') + ', ' + list + ' voix'); }catch(e){}
+    kokRelease(true);
+    return true;
+  }
+  /* aucune voix sur l'appareil : la voix en ligne est le seul moyen d'entendre
+     quelque chose tout de suite */
+  if(cloudTtsReady() && ttsEngine() !== 'online'){
+    cfg.ttsEngine = 'online';
+    saveCfg();
+    if(es) es.value = 'online';
+    try{ kokNote('Voix en ligne : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
+    try{ toast('Voix en ligne activée : elle répond tout de suite.'); }catch(e){}
+    try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix en ligne ' + cloudTtsName()); }catch(e){}
+    kokRelease(true);
+    return true;
+  }
+  try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') et aucune voix de secours'); }catch(e){}
+  return false;
 }
 async function fetchTtsBlob(text){
   if(ttsEngine() === 'phone') throw new Error('voix du téléphone choisie');
+  if(ttsEngine() === 'online'){
+    try{ return await cloudTtsBlob(text); }
+    catch(e){
+      voiceLastError = (e && e.message) || 'voix en ligne indisponible';
+      try{ NLOG.warn('voix', 'voix en ligne ratée : ' + voiceLastError); }catch(e2){}
+      /* secours : le modèle local, lent mais présent */
+      return kokoroBlob(text);
+    }
+  }
   return kokoroBlob(text);
 }
 
@@ -3555,9 +3709,25 @@ function voiceNext(){
   function fallbackNow(){
     if(done || fellBack || voiceOut.stopped || token !== voiceToken) return;
     fellBack = true;
-    try{ NLOG.warn('voix', 'voix locale trop lente : voix du téléphone'); }catch(e){}
+    if(anyPhoneVoice()){
+      try{ NLOG.warn('voix', 'voix locale trop lente : voix du téléphone'); }catch(e){}
+      voiceOut.startedAt = 0;
+      kokToPhone('plus de 12 s');
+      systemSpeak(text, advance);
+      guard(Math.min(25000, 1400 + text.length * 110));
+      return;
+    }
+    if(cloudTtsReady() && kokToPhone('plus de 12 s')){
+      /* on relance la même phrase avec la voix en ligne */
+      try{ NLOG.warn('voix', 'voix locale trop lente : voix en ligne'); }catch(e){}
+      voiceOut.startedAt = Date.now();
+      voiceCache = {};
+      voiceOut.q.unshift(text);
+      advance();
+      return;
+    }
+    try{ NLOG.warn('voix', 'voix locale trop lente : aucune voix de secours'); }catch(e){}
     voiceOut.startedAt = 0;
-    kokToPhone('plus de 15 s');
     systemSpeak(text, advance);
     guard(Math.min(25000, 1400 + text.length * 110));
   }
@@ -5234,7 +5404,11 @@ function fillVoiceSelect(){
     }
   }
   var es = $('ttsEngineSel');
-  if(es) es.value = (cfg.ttsEngine === 'phone') ? 'phone' : 'kokoro';
+  if(es) es.value = (cfg.ttsEngine === 'phone' || cfg.ttsEngine === 'online') ? cfg.ttsEngine : 'kokoro';
+  var en = $('ttsEngineNote');
+  if(en) en.textContent = cfg.ttsEngine === 'online'
+    ? ('La voix vient de ' + (cloudTtsName() || 'un service en ligne') + ' : réponse en une à deux secondes. Elle utilise ta clé API.')
+    : (cfg.ttsEngine === 'phone' ? 'La voix vient du téléphone : réponse immédiate.' : 'Kokoro lit sur le téléphone : aucune connexion, mais lent sur un petit appareil.');
   var pt = $('kokPreloadToggle'), ps = $('kokPreloadSwitch');
   if(pt) pt.checked = cfg.kokPreload !== false;
   if(ps) ps.classList.toggle('on', cfg.kokPreload !== false);
@@ -5266,14 +5440,19 @@ if($('voiceSelect')) $('voiceSelect').addEventListener('change', function(){
 });
 var ttsEngineSel = $('ttsEngineSel');
 if(ttsEngineSel) ttsEngineSel.addEventListener('change', function(){
-  cfg.ttsEngine = (this.value === 'phone') ? 'phone' : 'kokoro';
+  cfg.ttsEngine = (this.value === 'phone') ? 'phone' : (this.value === 'online' ? 'online' : 'kokoro');
   /* choix fait à la main : Nova ne rebascule plus toute seule */
   kok.noAuto = true;
+  cfg.ttsManual = true;
   saveCfg();
   voiceCache = {};
   voiceStop();
-  kokNote(cfg.ttsEngine === 'phone' ? 'Nova utilise la voix du téléphone.' : kokLabel(), -1);
-  toast(cfg.ttsEngine === 'phone' ? 'Voix du téléphone.' : 'Voix Kokoro.');
+  var en = $('ttsEngineNote');
+  if(en) en.textContent = cfg.ttsEngine === 'online'
+    ? ('La voix vient de ' + (cloudTtsName() || 'un service en ligne') + ' : réponse en une à deux secondes. Elle utilise ta clé API.')
+    : (cfg.ttsEngine === 'phone' ? 'La voix vient du téléphone : réponse immédiate.' : 'Kokoro lit sur le téléphone : aucune connexion, mais lent sur un petit appareil.');
+  kokNote(cfg.ttsEngine === 'phone' ? 'Nova utilise la voix du téléphone.' : (cfg.ttsEngine === 'online' ? 'Nova utilise la voix en ligne.' : kokLabel()), -1);
+  toast(cfg.ttsEngine === 'phone' ? 'Voix du téléphone.' : (cfg.ttsEngine === 'online' ? 'Voix en ligne.' : 'Voix Kokoro.'));
 });
 var kokPreloadToggle = $('kokPreloadToggle');
 if(kokPreloadToggle) kokPreloadToggle.addEventListener('change', function(){
