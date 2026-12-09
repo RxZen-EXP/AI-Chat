@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.8.2">
+<meta name="app-version" content="1.8.3">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -1049,7 +1049,7 @@ async function init(){
     for(var mi = 0; mi < MODELS.length && !sess; mi++){
       /* Le modèle complet demande environ 1,7 Go : inutile de le tenter sur
          un téléphone de 4 Go ou moins, l'onglet serait fermé. */
-      if(mi > 0 && mem > 0 && mem < 4) break;
+      if(mi > 0 && mem > 0 && mem < 8) break;   // le gros modèle demande ~1,7 Go
       var mdl = MODELS[mi], buf = null;
       try{
         buf = await getFile(mdl.url, mdl.label + ' (' + mdl.mb + ' Mo)');
@@ -1083,7 +1083,7 @@ async function init(){
   try{ await loading; }
   catch(e){
     state = 'error'; loading = null; sess = null;
-    if(e && (e.name === 'RangeError' || /out of memory|memory access|allocation failed|abort\(/i.test(String(e.message || '')))) throw new Error('mémoire insuffisante pour le modèle');
+    if(e && (e.name === 'RangeError' || /out of memory|memory access|allocation|failed to allocate|can't create a session|abort\(/i.test(String(e.message || '')))) throw new Error('mémoire insuffisante pour le modèle vocal');
     throw e;
   }
 }
@@ -3084,7 +3084,7 @@ function kokLabel(){
 }
 function kokTouch(){
   if(kok.idle){ clearTimeout(kok.idle); kok.idle = null; }
-  kok.idle = setTimeout(function(){ kokRelease(true); }, 10 * 60 * 1000);
+  kok.idle = setTimeout(function(){ kokRelease(true); }, 5 * 60 * 1000);
 }
 /* ---------- worker ---------- */
 function kokFail(msg){
@@ -3174,7 +3174,7 @@ function kokInit(){
   if(kok.loading) return kok.loading;
   kok.state = 'loading'; kok.err = ''; kok.pct = 0;
   kokNote('Préparation de la voix locale…', 1);
-  kok.loading = kokAsk('init', {}, 300000).then(function(){
+  kok.loading = kokAsk('init', {}, 120000).then(function(){
     kok.state = 'ready'; kok.pct = 100;
     kokNote('Voix locale prête.', 100);
     kokTouch();
@@ -3183,6 +3183,13 @@ function kokInit(){
     kok.state = 'error';
     kok.err = (e && e.message) || 'erreur';
     kok.loading = null;
+    /* Le worker garde la mémoire du modèle raté. On le ferme : la prochaine
+       tentative part d'un tas WebAssembly neuf. */
+    try{ if(kok.worker) kok.worker.terminate(); }catch(e2){}
+    kok.worker = null; kok.pending = {};
+    kok.retryAt = Date.now() + 15000;
+    if(/mémoire|allocat|session/i.test(kok.err)) kok.oomFails = (kok.oomFails || 0) + 1;
+    try{ NLOG.warn('voix', 'Modèle vocal refusé : ' + kok.err); }catch(e3){}
     kokNote('Voix locale indisponible : ' + kok.err + '. Nova lit avec la voix du téléphone.', -1);
     throw e;
   });
@@ -3207,8 +3214,10 @@ async function kokClear(){
 function kokPreloadAllowed(){
   if(cfg && cfg.kokPreload === false) return false;
   if(ttsEngine() !== 'kokoro') return false;
+  /* pas de voix choisie = pas de modèle en mémoire (93 Mo économisés) */
+  if(!wantVoice()) return false;
   var mem = navigator.deviceMemory;
-  if(typeof mem === 'number' && mem > 0 && mem < 3) return false;   // téléphone trop juste : chargement à la demande
+  if(typeof mem === 'number' && mem > 0 && mem < 4) return false;   // téléphone trop juste : chargement à la demande
   return true;
 }
 function kokPreload(){
@@ -3217,8 +3226,9 @@ function kokPreload(){
   if(!kokPreloadAllowed()) return;
   setTimeout(function(){
     if(document.hidden) return;
+    /* on laisse l'appli finir de charger : la mémoire est plus libre */
     kokInit().catch(function(e){ logError('voix au démarrage', e); });
-  }, 1200);
+  }, 4000);
 }
 /* ---------- synthèse ---------- */
 function kokPiece(ph, max){
@@ -4125,13 +4135,22 @@ var ttsTestBtn = $('ttsTest'), ttsTestNote = $('ttsTestNote');
 if(ttsTestBtn) ttsTestBtn.addEventListener('click', async function(){
   var phrase = 'Bonjour, je suis Nova. Ma voix fonctionne.';
   if(ttsTestNote) ttsTestNote.textContent = 'Préparation de la voix…';
+  /* un moteur déjà en erreur repart d'un worker neuf */
+  if(kok.state === 'error'){
+    kok.state = 'idle'; kok.err = ''; kok.loading = null;
+  }
   try{
     var blob = await ttsGet(phrase);
-    if(!blob){ if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + (voiceLastError || 'erreur'); return; }
+    if(!blob){
+      var why = kok.err || voiceLastError || 'erreur';
+      if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + why;
+      NLOG.warn('voix', 'Test raté : ' + why);
+      return;
+    }
     if(ttsTestNote) ttsTestNote.textContent = 'Voix OK : ' + Math.round(blob.size / 1024) + ' Ko — ' + (ttsLastFormat || ttsEngine()) + '.';
     speakText(phrase, true, null);
   }catch(e){
-    if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + (e.message || 'erreur');
+    if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + ((e && e.message) || 'erreur');
   }
 });
 /* Une transcription ratée (serveur saturé) est relancée plusieurs fois avant
