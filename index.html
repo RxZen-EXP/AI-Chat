@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.8.4">
+<meta name="app-version" content="1.8.5">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -961,6 +961,7 @@ var MODELS = [
 ];
 var CACHE = 'nova-kokoro-v2', OLD_CACHE = 'nova-kokoro-v1', SR = 24000;
 var sess = null, vocab = null, pad = 0, state = 'idle', loading = null, voices = {};
+var cancelAt = 0;   /* une lecture annulée jette le calcul en cours */
 function note(t, p){ self.postMessage({ type:'progress', text:t, pct:(typeof p === 'number' ? p : -1) }); }
 function cacheOpen(){
   try{ return (self.caches && caches.open) ? caches.open(CACHE) : Promise.resolve(null); }
@@ -1115,22 +1116,27 @@ async function speak(m){
   for(var k=0;k<ids.length;k++) input[k + 1] = ids[k];
   var big = new BigInt64Array(input.length);
   for(var j=0;j<input.length;j++) big[j] = BigInt(input[j]);
+  var t0 = Date.now();
   var res = await sess.run({
     input_ids: new ort.Tensor('int64', big, [1, input.length]),
     style: new ort.Tensor('float32', Float32Array.from(style), [1, 256]),
     speed: new ort.Tensor('float32', new Float32Array([m.speed || 1]), [1])
   });
   var wave = res.waveform.data;
-  return wave.slice(0);
+  return { wave: wave.slice(0), ms: Date.now() - t0 };
 }
 self.onmessage = async function(ev){
   var m = ev.data || {};
   try{
     if(m.type === 'init'){ await init(); self.postMessage({ type:'ok', id:m.id }); }
     else if(m.type === 'voice'){ await init(); await loadVoice(m.voice); self.postMessage({ type:'ok', id:m.id }); }
+    else if(m.type === 'cancel'){ cancelAt++; self.postMessage({ type:'ok', id:m.id }); }
     else if(m.type === 'speak'){
-      var w = await speak(m);
-      self.postMessage({ type:'audio', id:m.id, samples:w.buffer, sec:w.length / SR }, [w.buffer]);
+      var at = cancelAt;
+      var out = await speak(m);
+      /* l'appli a arrêté la lecture pendant le calcul : le son est jeté */
+      if(at !== cancelAt){ self.postMessage({ type:'error', id:m.id, message:'lecture annulée' }); return; }
+      self.postMessage({ type:'audio', id:m.id, samples:out.wave.buffer, sec:out.wave.length / SR, ms:out.ms }, [out.wave.buffer]);
     }
     else if(m.type === 'release'){
       if(sess){ try{ sess.release(); }catch(e){} }
@@ -2839,6 +2845,9 @@ function systemSpeak(text, onEnd){
     if(pick || fb) u.voice = pick || fb;
     if(onEnd){ u.onend = onEnd; u.onerror = onEnd; }
     speechSynthesis.speak(u);
+    /* marque le début : sans ça le journal disait « aucun son joué »
+       à chaque phrase lue par la voix du téléphone */
+    try{ voiceOut.startedAt = Date.now(); }catch(e){}
     try{ speechSynthesis.resume(); }catch(e){}
   }catch(e){ if(onEnd) onEnd(); }
 }
@@ -3087,10 +3096,19 @@ function kokLabel(){
   if(kok.state === 'error') return 'Voix locale indisponible : ' + kok.err + '. Nova lit avec la voix du téléphone.';
   return 'Voix locale en attente de chargement.';
 }
+/* Le modèle reste en mémoire tant que l'appli sert : le recharger coûte
+   une à deux minutes sur un téléphone lent. */
 function kokTouch(){
   if(kok.idle){ clearTimeout(kok.idle); kok.idle = null; }
-  kok.idle = setTimeout(function(){ kokRelease(true); }, 5 * 60 * 1000);
+  if(document.hidden) return;
+  kok.idle = setTimeout(function(){ kokRelease(true); }, 30 * 60 * 1000);
 }
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden){
+    if(kok.idle){ clearTimeout(kok.idle); kok.idle = null; }
+    if(kok.state === 'ready') kok.idle = setTimeout(function(){ kokRelease(true); }, 10 * 60 * 1000);
+  } else if(kok.state === 'ready') kokTouch();
+});
 /* ---------- worker ---------- */
 function kokFail(msg){
   kok.state = 'error';
@@ -3280,13 +3298,14 @@ async function kokoroBlob(text){
   var ph = frG2P(clean);
   if(!ph) throw new Error('rien à lire');
   var pieces = kokPiece(ph, 400);
-  var total = 0, parts = [], i;
+  var total = 0, parts = [], i, work = 0;
   var voice = (cfg && cfg.kvoice) || 'ff_siwis';
   var speed = (cfg && cfg.rate) || 1;
   for(i=0;i<pieces.length;i++){
     if(my !== kok.abort) throw new Error('lecture arrêtée');
     var res = await kokAsk('speak', { phonemes:pieces[i], voice:voice, speed:speed }, 300000);
     if(my !== kok.abort) throw new Error('lecture arrêtée');
+    if(res && typeof res.ms === 'number') work += res.ms;
     if(!res || !res.samples || !res.samples.byteLength) continue;
     var f = new Float32Array(res.samples);
     parts.push(f); total += f.length;
@@ -3296,10 +3315,51 @@ async function kokoroBlob(text){
   for(i=0;i<parts.length;i++){ all.set(parts[i], off); off += parts[i].length; }
   parts = null;
   kokTouch();
-  ttsLastFormat = 'Kokoro · ' + (total / KOK.sr).toFixed(1) + ' s en ' + Math.round((Date.now() - t0) / 100) / 10 + ' s';
+  var wall = (Date.now() - t0) / 1000, audio = total / KOK.sr;
+  ttsLastFormat = 'Kokoro · ' + audio.toFixed(1) + ' s en ' + (Math.round(wall * 10) / 10) + ' s';
+  try{ NLOG.info('voix', 'synthèse ' + (Math.round(wall * 10) / 10) + ' s (calcul ' + (Math.round(work / 100) / 10) + ' s) pour ' + audio.toFixed(1) + ' s de son'); }catch(e){}
+  /* Le temps de calcul seul dit la vitesse du téléphone, sans le chargement
+     du modèle : c'est cette vitesse qui décide de garder Kokoro ou pas. */
+  if(!kok.speedChecked && audio >= 0.8 && work > 500){
+    kok.speedChecked = true;
+    kok.rtf = (work / 1000) / audio;
+    if(kok.rtf >= 4) kokToPhone(String(Math.round(kok.rtf)));
+  }
   return kokWav(all);
 }
 function ttsEngine(){ return (cfg && cfg.ttsEngine) || 'kokoro'; }
+/* Une voix française du téléphone, s'il y en a une. */
+function frPhoneVoice(askLater){
+  try{
+    var vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+    for(var i=0;i<vs.length;i++){ if(/^fr/i.test(vs[i].lang || '')) return vs[i]; }
+    if(askLater && !vs.length){
+      try{
+        speechSynthesis.addEventListener('voiceschanged', function once(){
+          speechSynthesis.removeEventListener('voiceschanged', once);
+          if(frPhoneVoice(false)) kokToPhone(kok.slowWhy || '?');
+        });
+      }catch(e){}
+    }
+  }catch(e){}
+  return null;
+}
+/* Kokoro ne calcule qu'un fil : sur un petit téléphone, une phrase met
+   une à deux minutes. La voix du téléphone, elle, sort tout de suite. */
+function kokToPhone(why){
+  if(kok.noAuto || ttsEngine() === 'phone') return false;
+  kok.slowWhy = why;
+  var v = frPhoneVoice(true);
+  if(!v) return false;
+  cfg.ttsEngine = 'phone';
+  saveCfg();
+  var es = $('ttsEngineSel'); if(es) es.value = 'phone';
+  try{ kokNote('Voix du téléphone : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
+  try{ toast('Voix du téléphone choisie : elle parle tout de suite.'); }catch(e){}
+  try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : bascule sur ' + v.name); }catch(e){}
+  kokRelease(true);
+  return true;
+}
 async function fetchTtsBlob(text){
   if(ttsEngine() === 'phone') throw new Error('voix du téléphone choisie');
   return kokoroBlob(text);
@@ -3360,7 +3420,8 @@ function voiceStop(){
   voiceOut.stopped = true;
   voiceOut.mute = false;
   voiceBuf = '';
-  voiceCache = {};
+  /* On garde les sons déjà calculés : vider ce cache relançait la même
+     synthèse deux fois pour un seul clic (2 × 35 s sur un téléphone lent). */
   voiceToken++;
   if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
   if(voiceOut.node){
@@ -3380,11 +3441,18 @@ function voiceStop(){
   try{ if(voiceOut.url){ URL.revokeObjectURL(voiceOut.url); voiceOut.url = null; } }catch(e){}
   try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
   kok.abort++;   // une synthèse en cours jette son résultat
+  kokCancel();   // et le calcul en file ne démarre pas
+  /* les sons déjà calculés restent en cache : une même phrase ne se calcule
+     pas deux fois (c'était 2 × 35 s pour un seul clic) */
   voiceOut.busy = false;
   if(voiceOut.onIdle){ var f = voiceOut.onIdle; voiceOut.onIdle = null; f(); }
 }
 function stopTts(){ voiceStop(); }
 function sleepMs(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+function kokCancel(){
+  if(!kok.worker) return;
+  try{ kokAsk('cancel', {}, 4000).catch(function(){}); }catch(e){}
+}
 async function ttsTry(text, n){
   for(var i=0;i<n;i++){
     try{
@@ -3393,14 +3461,28 @@ async function ttsTry(text, n){
       return b;
     }catch(e){
       voiceLastError = (e && e.message) || 'erreur de voix';
+      if(/annul/i.test(voiceLastError)) return null;
+      /* arrêt demandé pendant le calcul : on relance avec le nouveau jeton */
+      if(/lecture arrêtée/i.test(voiceLastError)){ if(i < n - 1) await sleepMs(120); continue; }
       if(i < n - 1) await sleepMs(350 + i * 400);
     }
   }
   return null;
 }
 function ttsGet(text){
-  if(!voiceCache[text]) voiceCache[text] = ttsTry(text, 2);
-  return voiceCache[text];
+  var c = voiceCache[text];
+  if(c) return c;
+  var p = ttsTry(text, 2);
+  voiceCache[text] = p;
+  /* une synthèse ratée ne reste pas en cache : le prochain essai repart */
+  p.then(function(b){ if(!b && voiceCache[text] === p) delete voiceCache[text]; },
+         function(){ if(voiceCache[text] === p) delete voiceCache[text]; });
+  /* cache borné : les vieilles phrases ne gardent pas de mémoire */
+  var keys = Object.keys(voiceCache);
+  if(keys.length > 12){
+    for(var i=0;i<keys.length - 12;i++){ if(voiceCache[keys[i]] !== p) delete voiceCache[keys[i]]; }
+  }
+  return p;
 }
 function voiceNext(){
   if(voiceOut.stopped){
@@ -3421,7 +3503,7 @@ function voiceNext(){
   function advance(){
     if(done) return;
     done = true;
-    if(!voiceOut.startedAt){ try{ NLOG.warn('voix', 'aucun son joué pour une phrase'); }catch(e){} }
+    if(!voiceOut.startedAt && !voiceOut.stopped && token === voiceToken){ try{ NLOG.warn('voix', 'aucun son joué pour une phrase'); }catch(e){} }
     if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
     voiceOut.node = null; voiceOut.gain = null; voiceOut.cur = null;
     if(voiceOut.stopped || token !== voiceToken) return;
@@ -3437,8 +3519,8 @@ function voiceNext(){
     guard(Math.min(25000, 1400 + text.length * 110));
     return;
   }
-  // la phrase suivante part au fournisseur pendant que celle-ci se joue
-  if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
+  /* La phrase suivante ne part qu'à la fin de celle-ci : une synthèse en
+     avance bloque le clic suivant derrière trente secondes de calcul. */
   /* Un téléphone lent peut mettre 30 à 60 s pour une phrase. Couper à 30 s
      jetait le son déjà prêt : c'était la cause des lectures manquées. */
   guard(kok.state === 'ready' ? 120000 : 180000);
@@ -3542,7 +3624,6 @@ function voiceSay(text){
   }
   for(var k=0;k<pieces.length;k++) voiceOut.q.push(pieces[k]);
   if(!voiceOut.busy) voiceNext();
-  else if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
 }
 function voiceStreamStart(){ voiceBuf = ''; voiceOut.mute = false; voiceOut.spoke = false; }
 function voiceFeed(chunk){
@@ -4143,6 +4224,12 @@ if(sttKeySave) sttKeySave.addEventListener('click', function(){
 var ttsTestBtn = $('ttsTest'), ttsTestNote = $('ttsTestNote');
 if(ttsTestBtn) ttsTestBtn.addEventListener('click', async function(){
   var phrase = 'Bonjour, je suis Nova. Ma voix fonctionne.';
+  /* moteur du téléphone : aucune synthèse à préparer, on lit tout de suite */
+  if(ttsEngine() === 'phone'){
+    if(ttsTestNote) ttsTestNote.textContent = 'Voix du téléphone : « Bonjour, je suis Nova. »';
+    speakText(phrase, true, null);
+    return;
+  }
   if(ttsTestNote) ttsTestNote.textContent = 'Préparation de la voix…';
   /* un moteur déjà en erreur repart d'un worker neuf */
   if(kok.state === 'error'){
@@ -5123,6 +5210,8 @@ if($('voiceSelect')) $('voiceSelect').addEventListener('change', function(){
 var ttsEngineSel = $('ttsEngineSel');
 if(ttsEngineSel) ttsEngineSel.addEventListener('change', function(){
   cfg.ttsEngine = (this.value === 'phone') ? 'phone' : 'kokoro';
+  /* choix fait à la main : Nova ne rebascule plus toute seule */
+  kok.noAuto = true;
   saveCfg();
   voiceCache = {};
   voiceStop();
