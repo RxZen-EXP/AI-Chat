@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.6.1">
+<meta name="app-version" content="1.6.2">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -713,7 +713,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         </label>
         <p class="status" id="ttsNote"></p>
         <p class="sec-desc" style="margin-top:8px">En mode direct (touche ondes), Nova parle toujours à voix haute, même si cette option est coupée.</p>
-        <p class="sec-desc" style="margin-top:10px">Nova lit les réponses avec Kokoro, un modèle de voix qui tourne sur le téléphone. Le modèle (325 Mo) se télécharge une seule fois depuis Hugging Face, puis reste dans le cache.</p>
+        <p class="sec-desc" style="margin-top:10px">Nova lit les réponses avec Kokoro, un modèle de voix qui tourne sur le téléphone. Le modèle (310 Mo) se télécharge une seule fois depuis Hugging Face, puis reste dans le cache. Les 55 voix viennent du même dépôt. Une voix d'une autre langue lit le français avec son accent.</p>
         <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
         <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
         <div id="sttKeyRow" hidden>
@@ -734,6 +734,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         </select></div>
         <label class="lbl" for="voiceSelect" style="display:block;margin-top:12px">Voix Kokoro</label>
         <div class="select"><select id="voiceSelect" aria-label="Voix de Nova"></select></div>
+        <p class="status" id="kokVoiceNote"></p>
         <label class="lbl" for="rateSelect" style="display:block;margin-top:12px">Débit de la voix</label>
         <div class="select"><select id="rateSelect" aria-label="Débit de la voix"></select></div>
         <p class="status" id="kokNote">—</p>
@@ -2770,7 +2771,7 @@ function frG2P(text){
 var KOK = {
   repo:'https://huggingface.co/Nyxie-AI/KokoroTTS/resolve/main/',
   model:'model.onnx', tok:'tokenizer.json',
-  voices:'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/voices/',
+  voices:'https://huggingface.co/Nyxie-AI/KokoroTTS/resolve/main/',
   ort:'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/',
   cache:'nova-kokoro-v1',
   sr:24000, mb:325, rows:510
@@ -2944,7 +2945,7 @@ async function kokVoice(id){
   if(kok.voices[id]) return kok.voices[id];
   var buf = await kokFetch(KOK.voices + id + '.bin', 'voix ' + id);
   var f = new Float32Array(buf);
-  if(f.length < 256) throw new Error('voix ' + id + ' illisible');
+  if(f.length < 1024 || f.length % 256) throw new Error('voix ' + id + ' illisible');
   kok.voices[id] = f;
   return f;
 }
@@ -2979,7 +2980,8 @@ async function kokSynth(text, cancelled){
     if(cancelled && cancelled()) throw new Error('lecture arrêtée');
     var ids = kokIds(pieces[i]);
     if(!ids.length) continue;
-    var row = Math.min(KOK.rows - 1, ids.length);
+    var rows = Math.floor(voice.length / 256);
+    var row = Math.min(rows - 1, ids.length);
     var style = voice.subarray(row * 256, row * 256 + 256);
     var input = new Int32Array(ids.length + 2);
     input[0] = kok.pad; input[ids.length + 1] = kok.pad;
@@ -4600,30 +4602,154 @@ function renderLog(){
 }
 if($('logClear')) $('logClear').addEventListener('click', function(){ reqLog.length = 0; renderLog(); });
 if($('kokNote')) kokNote(kokLabel(), -1);
+kokRefreshVoices();
 
 /* ---------- voix : choix du nom et du débit ---------- */
-var VOICES = [
-  { id:'ff_siwis',    label:'Siwis · française, naturelle' },
-  { id:'af_heart',    label:'Heart · anglaise, douce' },
-  { id:'af_bella',    label:'Bella · anglaise, chaleureuse' },
-  { id:'af_nova',     label:'Nova · anglaise, claire' },
-  { id:'am_michael',  label:'Michael · anglaise, masculine' },
-  { id:'am_onyx',     label:'Onyx · anglaise, grave' },
-  { id:'bf_emma',     label:'Emma · anglaise (UK)' },
-  { id:'bm_george',   label:'George · anglaise (UK), posée' },
-  { id:'if_sara',     label:'Sara · italienne' },
-  { id:'pf_dora',     label:'Dora · portugaise' }
+/* 55 voix du dépôt Nyxie-AI/KokoroTTS. Deux lettres devant le nom donnent
+   la langue et le sexe : a anglais US, b anglais UK, e espagnol, f français,
+   h hindi, i italien, j japonais, p portugais, z chinois. */
+var KOK_LANG = {
+  'ff':['Français','féminine'],
+  'af':['Anglais (US)','féminine'],
+  'am':['Anglais (US)','masculine'],
+  'bf':['Anglais (UK)','féminine'],
+  'bm':['Anglais (UK)','masculine'],
+  'ef':['Espagnol','féminine'],
+  'em':['Espagnol','masculine'],
+  'if':['Italien','féminine'],
+  'im':['Italien','masculine'],
+  'pf':['Portugais','féminine'],
+  'pm':['Portugais','masculine'],
+  'hf':['Hindi','féminine'],
+  'hm':['Hindi','masculine'],
+  'jf':['Japonais','féminine'],
+  'jm':['Japonais','masculine'],
+  'zf':['Chinois','féminine'],
+  'zm':['Chinois','masculine']
+};
+var KOK_ORDER = ['ff','fm','af','am','bf','bm','ef','em','if','im','pf','pm','hf','hm','jf','jm','zf','zm'];
+var KOK_VOICE_LIST = [
+  'ff_siwis',
+  'af',
+  'af_alloy',
+  'af_aoede',
+  'af_bella',
+  'af_heart',
+  'af_jessica',
+  'af_kore',
+  'af_nicole',
+  'af_nova',
+  'af_river',
+  'af_sarah',
+  'af_sky',
+  'am_adam',
+  'am_echo',
+  'am_eric',
+  'am_fenrir',
+  'am_liam',
+  'am_michael',
+  'am_onyx',
+  'am_puck',
+  'am_santa',
+  'bf_alice',
+  'bf_emma',
+  'bf_isabella',
+  'bf_lily',
+  'bm_daniel',
+  'bm_fable',
+  'bm_george',
+  'bm_lewis',
+  'ef_dora',
+  'em_alex',
+  'em_santa',
+  'if_sara',
+  'im_nicola',
+  'pf_dora',
+  'pm_alex',
+  'pm_santa',
+  'hf_alpha',
+  'hf_beta',
+  'hm_omega',
+  'hm_psi',
+  'jf_alpha',
+  'jf_gongitsune',
+  'jf_nezumi',
+  'jf_tebukuro',
+  'jm_kumo',
+  'zf_xiaobei',
+  'zf_xiaoni',
+  'zf_xiaoxiao',
+  'zf_xiaoyi',
+  'zm_yunjian',
+  'zm_yunxi',
+  'zm_yunxia',
+  'zm_yunyang'
 ];
+(function(){
+  var saved = lsGet('nova:voices', null);
+  if(saved && saved.ids && saved.ids.length > 10 && Date.now() - saved.at < 7 * 86400000) KOK_VOICE_LIST = saved.ids;
+})();
+function kokVoiceMeta(id){
+  var m = KOK_LANG[String(id || '').slice(0, 2)];
+  return m ? { lang:m[0], sex:m[1] } : { lang:'Autre', sex:'' };
+}
+function kokVoiceName(id){
+  var n = String(id || '').slice(2).replace(/^[_-]+/, '').replace(/[_-]+/g, ' ').trim();
+  return n ? n.charAt(0).toUpperCase() + n.slice(1) : 'Voix par défaut';
+}
+function kokVoiceGroups(){
+  var groups = [], byLang = {};
+  KOK_VOICE_LIST.forEach(function(id){
+    var m = kokVoiceMeta(id);
+    if(!byLang[m.lang]){ byLang[m.lang] = { lang:m.lang, items:[] }; groups.push(byLang[m.lang]); }
+    byLang[m.lang].items.push({ id:id, name:kokVoiceName(id), sex:m.sex });
+  });
+  return groups;
+}
+/* La liste vient du dépôt : un fichier ajouté plus tard apparaît sans toucher au code. */
+async function kokRefreshVoices(){
+  try{
+    var r = await fetch('https://huggingface.co/api/models/Nyxie-AI/KokoroTTS', { mode:'cors' });
+    if(!r.ok) return;
+    var j = await r.json();
+    var ids = [];
+    (j.siblings || []).forEach(function(f){
+      var n = f.rfilename || '';
+      if(/\.bin$/i.test(n) && KOK_ORDER.indexOf(n.slice(0, 2)) >= 0) ids.push(n.replace(/\.bin$/i, ''));
+    });
+    if(ids.length < 10) return;
+    ids.sort(function(a, b){
+      var pa = KOK_ORDER.indexOf(a.slice(0, 2)), pb = KOK_ORDER.indexOf(b.slice(0, 2));
+      if(pa < 0) pa = 99; if(pb < 0) pb = 99;
+      return pa === pb ? (a < b ? -1 : 1) : pa - pb;
+    });
+    KOK_VOICE_LIST = ids;
+    lsSet('nova:voices', { at: Date.now(), ids: ids });
+    if(typeof fillVoiceSelect === 'function') fillVoiceSelect();
+  }catch(e){}
+}
 function fillVoiceSelect(){
   var vs = $('voiceSelect'), rs = $('rateSelect');
   if(vs){
     vs.innerHTML = '';
-    VOICES.forEach(function(v){
-      var o = document.createElement('option');
-      o.value = v.id; o.textContent = v.label;
-      vs.appendChild(o);
+    kokVoiceGroups().forEach(function(g){
+      var og = document.createElement('optgroup');
+      og.label = g.lang;
+      g.items.forEach(function(v){
+        var o = document.createElement('option');
+        o.value = v.id;
+        o.textContent = v.name + (v.sex ? ' · ' + v.sex : '');
+        og.appendChild(o);
+      });
+      vs.appendChild(og);
     });
+    if(!vs.querySelector('option[value="' + (cfg.kvoice || 'ff_siwis') + '"]')) cfg.kvoice = 'ff_siwis';
     vs.value = cfg.kvoice || 'ff_siwis';
+    var vn = $('kokVoiceNote');
+    if(vn){
+      var meta = kokVoiceMeta(cfg.kvoice);
+      vn.textContent = kokVoiceName(cfg.kvoice) + ' · ' + meta.lang + (meta.sex ? ', voix ' + meta.sex : '') + ' — ' + KOK_VOICE_LIST.length + ' voix disponibles. Le fichier de voix (522 Ko) se télécharge à la première lecture.';
+    }
   }
   var es = $('ttsEngineSel');
   if(es) es.value = (cfg.ttsEngine === 'phone') ? 'phone' : 'kokoro';
@@ -4642,9 +4768,12 @@ if($('voiceSelect')) $('voiceSelect').addEventListener('change', function(){
   saveCfg();
   voiceCache = {};
   voiceStop();
+  var meta = kokVoiceMeta(cfg.kvoice);
+  var vn = $('kokVoiceNote');
+  if(vn) vn.textContent = kokVoiceName(cfg.kvoice) + ' · ' + meta.lang + (meta.sex ? ', voix ' + meta.sex : '') + '. Écoutez-la avec « Tester la voix ».';
   var n = $('voiceNote');
   if(n) n.textContent = 'Voix enregistrée. Testez-la avec « Tester la voix ».';
-  toast('Voix enregistrée.');
+  toast('Voix : ' + kokVoiceName(cfg.kvoice) + '.');
 });
 var ttsEngineSel = $('ttsEngineSel');
 if(ttsEngineSel) ttsEngineSel.addEventListener('change', function(){
