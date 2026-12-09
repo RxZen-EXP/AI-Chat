@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.8.1">
+<meta name="app-version" content="1.8.2">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -2553,6 +2553,7 @@ async function sendMessage(){
   resizeInput();
   saveDraft();
   sendBtn.disabled = true;
+  unlockAudio();
   stopTts();
   renderChat();
   renderHistory();
@@ -3300,7 +3301,14 @@ function getCtx(){
 function wantVoice(){ return !!cfg.speak || (typeof live !== 'undefined' && !!live.on); }
 /* Déblocage audio : Chrome et Safari refusent de jouer un son sans un geste.
    On débloque au premier contact, avant que le modèle ne réponde. */
-var audioUnlocked = false;
+var audioUnlocked = false, audioEl = null;
+var SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=';
+/* Un seul élément audio pour tout : un élément débloqué par un geste reste
+   autorisé sur iPhone. Un élément neuf est refusé par Safari. */
+function audioElement(){
+  if(!audioEl){ try{ audioEl = new Audio(); audioEl.preload = 'auto'; }catch(e){ audioEl = null; } }
+  return audioEl;
+}
 function unlockAudio(){
   if(audioUnlocked) return;
   audioUnlocked = true;
@@ -3309,8 +3317,8 @@ function unlockAudio(){
     if(c){ var b = c.createBuffer(1, 1, 22050); var s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); }
   }catch(e){}
   try{
-    var a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=');
-    var p = a.play(); if(p && p.catch) p.catch(function(){});
+    var a = audioElement();
+    if(a){ a.src = SILENT_WAV; var p = a.play(); if(p && p.catch) p.catch(function(){}); }
   }catch(e){}
 }
 ['pointerdown','touchend','keydown'].forEach(function(ev){
@@ -3401,7 +3409,7 @@ function voiceNext(){
   }
   // la phrase suivante part au fournisseur pendant que celle-ci se joue
   if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
-  guard(kok.state === 'ready' ? 12000 : 180000);   // le premier chargement du modèle peut être long
+  guard(kok.state === 'ready' ? 30000 : 180000);   // un téléphone lent peut mettre du temps
   ttsGet(text).then(function(blob){
     if(voiceOut.stopped || token !== voiceToken) return;
     if(!blob){
@@ -3418,51 +3426,60 @@ function voiceNext(){
     function startGuard(){ guard(Math.min(25000, 1400 + text.length * 110)); }
     function elementPlay(){
       try{
+        var a = audioElement();
+        if(!a){ systemSpeak(text, advance); return; }
         try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
         voiceOut.url = URL.createObjectURL(blob);
-        var a = new Audio(voiceOut.url);
         voiceOut.cur = a;
         a.onended = advance;
-        a.onerror = function(){ voiceLastError = 'le fichier audio est refusé'; systemSpeak(text, advance); };
+        a.onerror = function(){ voiceLastError = 'le fichier audio est refusé'; NLOG.warn('voix', 'élément audio refusé'); systemSpeak(text, advance); };
+        a.src = voiceOut.url;
         var p = a.play();
-        if(p && p.catch) p.catch(function(){ voiceLastError = 'lecture bloquée par le téléphone'; systemSpeak(text, advance); });
+        if(p && p.then) p.then(function(){ NLOG.info('voix', 'audio par élément'); }, function(e){
+          voiceLastError = 'lecture bloquée par le téléphone';
+          NLOG.warn('voix', 'élément bloqué : ' + ((e && e.name) || 'inconnu'));
+          systemSpeak(text, advance);
+        });
         voiceOut.startedAt = Date.now();
         startGuard();
-      }catch(e){ voiceLastError = (e && e.message) || 'lecture impossible'; systemSpeak(text, advance); }
+      }catch(e){ voiceLastError = (e && e.message) || 'lecture impossible'; NLOG.warn('voix', 'lecture impossible : ' + voiceLastError); systemSpeak(text, advance); }
     }
     function webAudio(b2){
       var ctx = getCtx();
       if(!ctx || typeof b2.arrayBuffer !== 'function'){ elementPlay(); return; }
-      try{
-        b2.arrayBuffer().then(function(ab){
-          try{
-            ctx.decodeAudioData(ab, function(buf){
-              if(voiceOut.stopped || token !== voiceToken) return;
-              try{
-                if(ctx.state !== 'running'){
-                  try{ ctx.resume(); }catch(e){}
-                  if(ctx.state !== 'running'){ elementPlay(); return; }
-                }
-                var src = ctx.createBufferSource();
-                src.buffer = buf;
-                var g = ctx.createGain();
-                src.connect(g); g.connect(ctx.destination);
-                var t0 = ctx.currentTime + 0.02, dur = buf.duration || 0;
-                g.gain.setValueAtTime(0.0001, t0);
-                g.gain.linearRampToValueAtTime(1, t0 + 0.025);
-                if(dur > 0.1){
-                  g.gain.setValueAtTime(1, t0 + dur - 0.045);
-                  g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
-                }
-                src.onended = advance;
-                voiceOut.node = src; voiceOut.gain = g; voiceOut.startedAt = Date.now();
-                src.start(t0);
-                guard(Math.min(25000, dur * 1000 + 800));
-              }catch(e){ elementPlay(); }
-            }, function(){ elementPlay(); });
-          }catch(e){ elementPlay(); }
-        }, function(){ elementPlay(); });
-      }catch(e){ elementPlay(); }
+      function run(ab){
+        if(ctx.state !== 'running'){ NLOG.warn('voix', 'AudioContext ' + ctx.state); elementPlay(); return; }
+        try{
+          ctx.decodeAudioData(ab, function(buf){
+            if(voiceOut.stopped || token !== voiceToken) return;
+            try{
+              var src = ctx.createBufferSource();
+              src.buffer = buf;
+              var g = ctx.createGain();
+              src.connect(g); g.connect(ctx.destination);
+              var t0 = ctx.currentTime + 0.02, dur = buf.duration || 0;
+              g.gain.setValueAtTime(0.0001, t0);
+              g.gain.linearRampToValueAtTime(1, t0 + 0.025);
+              if(dur > 0.1){
+                g.gain.setValueAtTime(1, t0 + dur - 0.045);
+                g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+              }
+              src.onended = advance;
+              voiceOut.node = src; voiceOut.gain = g; voiceOut.startedAt = Date.now();
+              src.start(t0);
+              NLOG.info('voix', 'audio direct ' + Math.round(dur * 10) / 10 + ' s');
+              guard(Math.min(25000, dur * 1000 + 800));
+            }catch(e){ NLOG.warn('voix', 'démarrage audio : ' + ((e && e.message) || e)); elementPlay(); }
+          }, function(){ NLOG.warn('voix', 'décodage audio impossible'); elementPlay(); });
+        }catch(e){ elementPlay(); }
+      }
+      b2.arrayBuffer().then(function(ab){
+        /* resume() est asynchrone : on attend sa fin avant de jouer */
+        if(ctx.state === 'running'){ run(ab); return; }
+        if(ctx.resume){
+          ctx.resume().then(function(){ run(ab); }, function(){ NLOG.warn('voix', 'resume refusé'); elementPlay(); });
+        }else{ elementPlay(); }
+      }, function(){ elementPlay(); });
     }
     webAudio(blob);
   }).catch(function(e){
