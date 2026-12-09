@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.9">
+<meta name="app-version" content="1.3.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -1573,7 +1573,7 @@ async function sendMessage(){
    parfois à fermer le clavier : l'événement click n'arrive jamais. On traite
    donc l'appui des le pointerdown et on empêche la perte de focus. */
 var lastSendTap = 0;
-function sendNow(){ lastSendTap = Date.now(); sendMessage(); }
+function sendNow(){ lastSendTap = Date.now(); getCtx(); sendMessage(); }
 sendBtn.addEventListener('pointerdown', function(e){ e.preventDefault(); sendNow(); });
 sendBtn.addEventListener('click', function(){ if(Date.now() - lastSendTap < 800) return; sendNow(); });
 input.addEventListener('keydown', function(e){
@@ -1876,6 +1876,7 @@ var voiceOut = { q:[], busy:false, cur:null, url:null, stopped:false, mute:false
 var voiceBuf = '';
 var voiceCache = {};
 var voiceToken = 0;
+var voiceLastError = '';
 var audioCtx = null;
 /* Sortie audio par Web Audio : un tres court fondu au debut et a la fin de
    chaque phrase supprime le clic au point et a la virgule. */
@@ -1923,10 +1924,15 @@ function voiceStop(){
 function stopTts(){ voiceStop(); }
 function sleepMs(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 async function ttsTry(text, n){
-  var last = null;
   for(var i=0;i<n;i++){
-    try{ return await fetchTtsBlob(text); }
-    catch(e){ last = e; if(i < n - 1) await sleepMs(350 + i * 400); }
+    try{
+      var b = await fetchTtsBlob(text);
+      voiceLastError = '';
+      return b;
+    }catch(e){
+      voiceLastError = (e && e.message) || 'erreur de voix';
+      if(i < n - 1) await sleepMs(350 + i * 400);
+    }
   }
   return null;
 }
@@ -1965,12 +1971,13 @@ function voiceNext(){
     if(voiceOut.stopped || token !== voiceToken) return;
     if(!blob){
       voiceOut.fails = (voiceOut.fails || 0) + 1;
-      if((live.on || cfg.speak) && voiceOut.fails === 2) toast('Voix neuronale indisponible : j’utilise la voix du téléphone.');
+      if((live.on || cfg.speak) && voiceOut.fails === 2) toast('Voix neuronale indisponible : voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
       systemSpeak(text, advance);
       guard(Math.min(25000, 1400 + text.length * 110));
       return;
     }
     voiceOut.fails = 0;
+    function startGuard(){ guard(Math.min(25000, 1400 + text.length * 110)); }
     function elementPlay(){
       try{
         try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
@@ -1978,37 +1985,53 @@ function voiceNext(){
         var a = new Audio(voiceOut.url);
         voiceOut.cur = a;
         a.onended = advance;
-        a.onerror = function(){ systemSpeak(text, advance); };
+        a.onerror = function(){ voiceLastError = 'le fichier audio est refusé'; systemSpeak(text, advance); };
         var p = a.play();
-        if(p && p.catch) p.catch(function(){ systemSpeak(text, advance); });
+        if(p && p.catch) p.catch(function(){ voiceLastError = 'lecture bloquée par le téléphone'; systemSpeak(text, advance); });
         voiceOut.startedAt = Date.now();
-        guard(Math.min(25000, 1400 + text.length * 110));
-      }catch(e){ systemSpeak(text, advance); }
+        startGuard();
+      }catch(e){ voiceLastError = (e && e.message) || 'lecture impossible'; systemSpeak(text, advance); }
     }
-    var ctx = getCtx();
-    if(!ctx){ elementPlay(); return; }
-    blob.arrayBuffer().then(function(ab){
-      ctx.decodeAudioData(ab, function(buf){
-        if(voiceOut.stopped || token !== voiceToken) return;
-        try{
-          var src = ctx.createBufferSource();
-          src.buffer = buf;
-          var g = ctx.createGain();
-          src.connect(g); g.connect(ctx.destination);
-          var t0 = ctx.currentTime + 0.02, dur = buf.duration || 0;
-          g.gain.setValueAtTime(0.0001, t0);
-          g.gain.linearRampToValueAtTime(1, t0 + 0.025);
-          if(dur > 0.1){
-            g.gain.setValueAtTime(1, t0 + dur - 0.045);
-            g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
-          }
-          src.onended = advance;
-          voiceOut.node = src; voiceOut.gain = g; voiceOut.startedAt = Date.now();
-          src.start(t0);
-          guard(Math.min(25000, dur * 1000 + 800));
-        }catch(e){ elementPlay(); }
-      }, function(){ elementPlay(); });
-    }, function(){ elementPlay(); });
+    function webAudio(b2){
+      var ctx = getCtx();
+      if(!ctx || typeof b2.arrayBuffer !== 'function'){ elementPlay(); return; }
+      try{
+        b2.arrayBuffer().then(function(ab){
+          try{
+            ctx.decodeAudioData(ab, function(buf){
+              if(voiceOut.stopped || token !== voiceToken) return;
+              try{
+                if(ctx.state !== 'running'){
+                  try{ ctx.resume(); }catch(e){}
+                  if(ctx.state !== 'running'){ elementPlay(); return; }
+                }
+                var src = ctx.createBufferSource();
+                src.buffer = buf;
+                var g = ctx.createGain();
+                src.connect(g); g.connect(ctx.destination);
+                var t0 = ctx.currentTime + 0.02, dur = buf.duration || 0;
+                g.gain.setValueAtTime(0.0001, t0);
+                g.gain.linearRampToValueAtTime(1, t0 + 0.025);
+                if(dur > 0.1){
+                  g.gain.setValueAtTime(1, t0 + dur - 0.045);
+                  g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+                }
+                src.onended = advance;
+                voiceOut.node = src; voiceOut.gain = g; voiceOut.startedAt = Date.now();
+                src.start(t0);
+                guard(Math.min(25000, dur * 1000 + 800));
+              }catch(e){ elementPlay(); }
+            }, function(){ elementPlay(); });
+          }catch(e){ elementPlay(); }
+        }, function(){ elementPlay(); });
+      }catch(e){ elementPlay(); }
+    }
+    webAudio(blob);
+  }).catch(function(e){
+    if(voiceOut.stopped || token !== voiceToken) return;
+    voiceLastError = voiceLastError || (e && e.message) || 'voix indisponible';
+    systemSpeak(text, advance);
+    guard(Math.min(25000, 1400 + text.length * 110));
   });
 }
 function voiceSay(text){
