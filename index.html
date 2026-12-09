@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.7.1">
+<meta name="app-version" content="1.8.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -797,6 +797,19 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         <p class="sec-desc">Les 6 derniers problèmes, pour voir d'où vient un plantage.</p>
         <div id="errList"></div>
         <button class="btn sm" id="errClear" style="margin-top:8px">Vider les erreurs</button>
+        <h2 style="margin-top:20px">Journal complet</h2>
+        <p class="sec-desc">Chaque erreur est datée, avec son niveau, son module et sa stack. Les clés et jetons sont masqués. Le journal reste sur ce téléphone ; il peut aussi partir vers GitHub par un relais.</p>
+        <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
+          <button class="btn sm" id="logExport">Télécharger runtime.log</button>
+          <button class="btn sm" id="logSync">Synchroniser</button>
+          <button class="btn sm" id="logClear">Vider le journal</button>
+        </div>
+        <label class="lbl" for="logUrlInput" style="display:block;margin-top:12px">Adresse du relais GitHub</label>
+        <input id="logUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="https://nova-logs.votre-compte.workers.dev">
+        <label class="lbl" for="logKeyInput" style="display:block;margin-top:8px">Clé du relais</label>
+        <input id="logKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Clé choisie dans le relais">
+        <button class="btn sm" id="logSave" style="margin-top:8px">Enregistrer le relais</button>
+        <p class="status" id="logNote">—</p>
       </section>
 
       <section class="card">
@@ -1150,18 +1163,94 @@ function lsSet(key, val){
   try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
 }
 
+/* ---------- journal : erreurs et événements critiques ----------
+   Le navigateur ne peut pas écrire un fichier sur le téléphone. Le journal
+   vit donc dans localStorage, se télécharge en runtime.log, et peut partir
+   vers GitHub par un petit relais (voir log-proxy.js) qui garde le jeton.
+   Rien ici ne doit jamais faire planter l'appli : tout est enveloppé. */
+var NLOG = (function(){
+  var KEY = 'nova:log', MAX = 400, DEDUP_MS = 15000, PUSH_MS = 20000;
+  var buf = [], last = {}, lastPush = 0, timer = null, sending = false;
+  try{ var raw = localStorage.getItem(KEY); if(raw) buf = JSON.parse(raw) || []; }catch(e){ buf = []; }
+  if(!(buf instanceof Array)) buf = [];
+  var SECRET = /(sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_-]{16,}|hf_[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._-]+)/g;
+  var KV = /((?:api[_-]?key|token|password|passwd|secret|authorization|cl[ée])\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)/gi;
+  function redact(s){
+    s = String(s == null ? '' : s);
+    s = s.replace(SECRET, function(m){ return m.slice(0, 4) + '***'; });
+    s = s.replace(KV, function(m, a){ return a + '***'; });
+    return s.slice(0, 4000);
+  }
+  function iso(t){ try{ return new Date(t).toISOString(); }catch(e){ return ''; } }
+  function line(e){
+    return e.t + ' [' + e.lvl + '] ' + e.mod + ' — ' + e.msg + (e.n > 1 ? ' (x' + e.n + ')' : '') +
+      (e.stack ? '\n' + e.stack : '');
+  }
+  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(buf.slice(-MAX))); }catch(e){} }
+  function note(t){ try{ var el = document.getElementById('logNote'); if(el) el.textContent = t; }catch(e){} }
+  function endpoint(){ return (cfg && cfg.logUrl) ? String(cfg.logUrl) : ''; }
+  function add(lvl, mod, msg, stack){
+    try{
+      var now = Date.now(), m = redact(msg), st = stack ? redact(stack) : '';
+      var sig = lvl + '|' + mod + '|' + m.slice(0, 120);
+      var prev = last[sig];
+      if(prev && now - prev.at < DEDUP_MS && buf[prev.i]){
+        prev.at = now; buf[prev.i].n = (buf[prev.i].n || 1) + 1; save();
+        return buf[prev.i];
+      }
+      var e = { t: iso(now), lvl: lvl, mod: String(mod || 'app').slice(0, 80), msg: m, stack: st, n: 1 };
+      buf.push(e);
+      if(buf.length > MAX) buf = buf.slice(-MAX);
+      last[sig] = { at: now, i: buf.length - 1 };
+      save();
+      schedulePush();
+      return e;
+    }catch(err){ return null; }
+  }
+  function push(){
+    var url = endpoint();
+    if(!url || sending) return;
+    sending = true;
+    var body = JSON.stringify({ key: (cfg && cfg.logKey) || '', lines: buf.slice(-120).map(line) });
+    try{
+      fetch(url, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: body, keepalive: true })
+        .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); lastPush = Date.now(); note('Journal synchronisé.'); })
+        .catch(function(e){ note('Journal gardé en local (' + ((e && e.message) || 'réseau') + ').'); })
+        .then(function(){ sending = false; });
+    }catch(e){ sending = false; note('Journal gardé en local.'); }
+  }
+  function schedulePush(){
+    if(!endpoint() || timer) return;
+    var wait = Math.max(0, PUSH_MS - (Date.now() - lastPush));
+    timer = setTimeout(function(){ timer = null; push(); }, wait);
+  }
+  return {
+    add: add,
+    warn: function(mod, msg, st){ return add('WARN', mod, msg, st); },
+    info: function(mod, msg){ return add('INFO', mod, msg, ''); },
+    text: function(){ return buf.map(line).join('\n') + (buf.length ? '\n' : ''); },
+    clear: function(){ buf = []; last = {}; save(); note('Journal vidé.'); },
+    hasEndpoint: function(){ return !!endpoint(); },
+    pushNow: function(){ push(); },
+    note: note
+  };
+})();
+
 /* ---------- stabilité : une erreur ne doit jamais fermer l'appli ---------- */
 var appErrors = [];
 function logError(where, err){
-  var msg = '';
+  var msg = '', stack = '';
   try{
     if(err && err.message) msg = err.message;
     else if(err && err.reason && err.reason.message) msg = err.reason.message;
     else msg = String(err || 'erreur inconnue');
+    if(err && err.stack) stack = String(err.stack);
+    else if(err && err.reason && err.reason.stack) stack = String(err.reason.stack);
   }catch(e){ msg = 'erreur inconnue'; }
   var entry = { at: Date.now(), where: String(where || 'app'), msg: String(msg).slice(0, 240) };
   appErrors.push(entry);
   if(appErrors.length > 25) appErrors.shift();
+  try{ NLOG.add('ERROR', entry.where, msg, stack); }catch(e){}
   try{ if(document.getElementById('errList')) renderAppErrors(); }catch(e){}
   try{ if(typeof toast === 'function') toast('Problème : ' + entry.msg.slice(0, 90)); }catch(e){}
   return entry;
@@ -4759,6 +4848,29 @@ function renderLog(){
 if($('logClear')) $('logClear').addEventListener('click', function(){ reqLog.length = 0; renderLog(); });
 var errClear = $('errClear');
 if(errClear) errClear.addEventListener('click', function(){ appErrors.length = 0; renderAppErrors(); toast('Erreurs vidées.'); });
+/* ---------- journal : boutons ---------- */
+var logExportBtn = $('logExport'), logSyncBtn = $('logSync'), logClearBtn = $('logClear'), logSaveBtn = $('logSave');
+if($('logUrlInput')) $('logUrlInput').value = cfg.logUrl || '';
+if($('logKeyInput')) $('logKeyInput').value = cfg.logKey || '';
+if(logExportBtn) logExportBtn.addEventListener('click', function(){
+  var txt = NLOG.text();
+  if(!txt){ toast('Journal vide.'); return; }
+  download('runtime.log', txt, 'text/plain');
+  toast('Journal téléchargé.');
+});
+if(logSyncBtn) logSyncBtn.addEventListener('click', function(){
+  if(!NLOG.hasEndpoint()){ toast('Renseignez l’adresse du relais.'); return; }
+  NLOG.pushNow();
+  toast('Envoi du journal…');
+});
+if(logClearBtn) logClearBtn.addEventListener('click', function(){ NLOG.clear(); toast('Journal vidé.'); });
+if(logSaveBtn) logSaveBtn.addEventListener('click', function(){
+  cfg.logUrl = (($('logUrlInput') || {}).value || '').trim();
+  cfg.logKey = (($('logKeyInput') || {}).value || '').trim();
+  saveCfg();
+  NLOG.note(cfg.logUrl ? 'Relais enregistré.' : 'Relais retiré : le journal reste local.');
+  toast('Relais du journal enregistré.');
+});
 if($('kokNote')) kokNote(kokLabel(), -1);
 renderAppErrors();
 kokRefreshVoices();
