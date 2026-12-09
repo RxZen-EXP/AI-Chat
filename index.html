@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.2.8">
+<meta name="app-version" content="1.2.9">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -143,10 +143,10 @@ main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:66px 1
   border:1px solid var(--line-soft);transition:.15s;white-space:nowrap;
 }
 .msg-btn:hover{color:#fff;border-color:rgba(168,85,247,.45);background:rgba(168,85,247,.1)}
-.msg-btn:disabled{opacity:.5}
+.msg-btn:disabled{opacity:.9}
 .msg-btn.icon{width:30px;height:30px;padding:0;justify-content:center;border-radius:9px}
 .msg-btn.icon svg{width:15px;height:15px;display:block}
-.msg-btn.busy{opacity:.45;pointer-events:none}
+.msg-btn.busy{opacity:.55}
 .msg-btn.on{color:#fff;border-color:rgba(168,85,247,.55);background:rgba(168,85,247,.16)}
 .act-card{flex-basis:100%;margin:2px 0 0 42px;display:flex;flex-direction:column;gap:6px}
 .act-row{display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center;background:rgba(168,85,247,.09);border:1px solid rgba(168,85,247,.24);border-radius:12px;padding:8px 10px;font-size:12.5px;line-height:1.4}
@@ -1921,10 +1921,17 @@ function voiceStop(){
   if(voiceOut.onIdle){ var f = voiceOut.onIdle; voiceOut.onIdle = null; f(); }
 }
 function stopTts(){ voiceStop(); }
-function ttsGet(text){
-  if(!voiceCache[text]){
-    voiceCache[text] = fetchTtsBlob(text).then(function(b){ return b; }, function(){ return null; });
+function sleepMs(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+async function ttsTry(text, n){
+  var last = null;
+  for(var i=0;i<n;i++){
+    try{ return await fetchTtsBlob(text); }
+    catch(e){ last = e; if(i < n - 1) await sleepMs(350 + i * 400); }
   }
+  return null;
+}
+function ttsGet(text){
+  if(!voiceCache[text]) voiceCache[text] = ttsTry(text, 2);
   return voiceCache[text];
 }
 function voiceNext(){
@@ -2044,16 +2051,29 @@ function speakText(text, force, btn){
   if(!force && !wantVoice()) return;
   var clean = cleanSpeakText(text);
   if(!clean) return;
-  if(btn) btn.disabled = true;
   voiceStop();
   voiceSay(clean);
-  if(btn) voiceIdle().then(function(){ btn.disabled = false; });
+  if(btn){
+    btn.classList.add('busy');
+    var done = function(){ btn.classList.remove('busy'); };
+    Promise.race([voiceIdle(), new Promise(function(r){ setTimeout(r, Math.max(5000, clean.length * 120)); })]).then(done, done);
+  }
 }
 function speakReply(text){ speakText(text, false); }
+var speakIdx = null;
 function speakMessage(idx, btn){
   var chat = currentChat();
   if(!chat || !chat.messages[idx]) return;
+  // deuxième appui sur le même message : on arrête la lecture
+  if(speakIdx === idx && liveBusySpeaking()){
+    speakIdx = null;
+    voiceStop();
+    return;
+  }
+  speakIdx = idx;
   speakText(chat.messages[idx].content, true, btn);
+  var done = function(){ if(speakIdx === idx) speakIdx = null; };
+  Promise.race([voiceIdle(), new Promise(function(r){ setTimeout(r, 90000); })]).then(done, done);
 }
 
 /* ---------- discussion en direct ---------- */
@@ -2230,7 +2250,11 @@ async function liveAfterRec(){
   liveStatus('Je transcris…');
   var txt = '';
   if(providerCanTranscribe()){
-    try{ txt = await transcribeBlob(blob); }catch(e){ txt = ''; }
+    try{
+      txt = await transcribeBlobRetry(blob, function(n){
+        if(live.on) liveStatus('Je réessaie la transcription (' + n + ')…');
+      });
+    }catch(e){ txt = ''; }
   }
   if(!txt){ try{ txt = await recognitionOnce(); }catch(e){ txt = ''; } }
   if(!live.on) return;
@@ -2618,6 +2642,22 @@ if(ttsTestBtn) ttsTestBtn.addEventListener('click', async function(){
     if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + (e.message || 'erreur');
   }
 });
+/* Une transcription ratée (serveur saturé) est relancée plusieurs fois avant
+   d'abandonner : un échec ne doit pas laisser l'utilisateur sans réponse. */
+async function transcribeBlobRetry(blob, onRetry){
+  var last = null;
+  for(var i=0;i<4;i++){
+    try{
+      var t = await transcribeBlob(blob);
+      if(t) return t;
+    }catch(e){ last = e; }
+    if(i < 3){
+      if(onRetry) onRetry(i + 1);
+      await sleepMs(450 + i * 800);
+    }
+  }
+  throw last || new Error('Transcription impossible pour le moment.');
+}
 async function transcribeBlob(blob){
   var svc = svcById(sttServiceId());
   var key = sttKey(sttServiceId());
@@ -2731,7 +2771,7 @@ async function startDictation(){
       try{
         var text = '';
         if(providerCanTranscribe()){
-          try{ text = await transcribeBlob(blob); }catch(e){ text = await recognitionOnce(); }
+          try{ text = await transcribeBlobRetry(blob, function(n){ toast('Je réessaie la transcription (' + n + ')…'); }); }catch(e){ text = await recognitionOnce(); }
         }else{
           text = await recognitionOnce();
         }
@@ -2832,7 +2872,7 @@ async function transcribeAudioFile(file){
   hideMicHelp();
   toast('Transcription…');
   try{
-    var text = await transcribeBlob(file);
+    var text = await transcribeBlobRetry(file, function(n){ toast('Je réessaie la transcription (' + n + ')…'); });
     text = String(text || '').trim();
     if(!text){ toast("Je n'ai rien compris dans cet audio."); return; }
     input.value = input.value.trim() ? (input.value.replace(/\s+$/, '') + ' ' + text) : text;
