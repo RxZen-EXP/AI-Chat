@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.8.3">
+<meta name="app-version" content="1.8.4">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -2815,10 +2815,15 @@ function cleanSpeakText(text){
 }
 /* stopTts est défini plus bas, avec la file de phrases. */
 function systemSpeak(text, onEnd){
-  if(!('speechSynthesis' in window)) return;
+  if(!('speechSynthesis' in window)){
+    try{ NLOG.warn('voix', 'voix du téléphone absente'); }catch(e){}
+    if(onEnd) onEnd();
+    return;
+  }
   try{
     var clean = cleanSpeakText(text);
-    if(!clean) return;
+    if(!clean){ if(onEnd) onEnd(); return; }
+    try{ NLOG.info('voix', 'voix du téléphone'); }catch(e0){}
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(clean);
     var fr = /[àâçéèêëîïôùûüÿœ]/i.test(clean);
@@ -3189,6 +3194,16 @@ function kokInit(){
     kok.worker = null; kok.pending = {};
     kok.retryAt = Date.now() + 15000;
     if(/mémoire|allocat|session/i.test(kok.err)) kok.oomFails = (kok.oomFails || 0) + 1;
+    /* Deux refus de mémoire : on passe à la voix du téléphone, s'il en a une. */
+    if(kok.oomFails >= 2 && cfg.ttsEngine !== 'phone'){
+      var hasFr = false;
+      try{ hasFr = (speechSynthesis.getVoices() || []).some(function(v){ return /^fr/i.test(v.lang); }); }catch(e4){}
+      if(hasFr){
+        cfg.ttsEngine = 'phone'; saveCfg();
+        try{ toast('Mémoire juste : Nova passe à la voix du téléphone.'); }catch(e5){}
+        try{ NLOG.warn('voix', 'Bascule sur la voix du téléphone après deux échecs mémoire'); }catch(e6){}
+      }
+    }
     try{ NLOG.warn('voix', 'Modèle vocal refusé : ' + kok.err); }catch(e3){}
     kokNote('Voix locale indisponible : ' + kok.err + '. Nova lit avec la voix du téléphone.', -1);
     throw e;
@@ -3228,7 +3243,7 @@ function kokPreload(){
     if(document.hidden) return;
     /* on laisse l'appli finir de charger : la mémoire est plus libre */
     kokInit().catch(function(e){ logError('voix au démarrage', e); });
-  }, 4000);
+  }, 12000);
 }
 /* ---------- synthèse ---------- */
 function kokPiece(ph, max){
@@ -3388,7 +3403,10 @@ function ttsGet(text){
   return voiceCache[text];
 }
 function voiceNext(){
-  if(voiceOut.stopped) return;
+  if(voiceOut.stopped){
+    try{ NLOG.warn('voix', 'file arrêtée avant lecture'); }catch(e){}
+    return;
+  }
   if(!voiceOut.q.length){
     voiceOut.busy = false;
     if(voiceOut.onIdle){ var f = voiceOut.onIdle; voiceOut.onIdle = null; f(); }
@@ -3396,12 +3414,14 @@ function voiceNext(){
   }
   voiceOut.busy = true;
   var text = voiceOut.q.shift();
+  voiceOut.startedAt = 0;
   ttsLastText = text;
   var token = ++voiceToken;
   var done = false;
   function advance(){
     if(done) return;
     done = true;
+    if(!voiceOut.startedAt){ try{ NLOG.warn('voix', 'aucun son joué pour une phrase'); }catch(e){} }
     if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
     voiceOut.node = null; voiceOut.gain = null; voiceOut.cur = null;
     if(voiceOut.stopped || token !== voiceToken) return;
@@ -3419,7 +3439,9 @@ function voiceNext(){
   }
   // la phrase suivante part au fournisseur pendant que celle-ci se joue
   if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
-  guard(kok.state === 'ready' ? 30000 : 180000);   // un téléphone lent peut mettre du temps
+  /* Un téléphone lent peut mettre 30 à 60 s pour une phrase. Couper à 30 s
+     jetait le son déjà prêt : c'était la cause des lectures manquées. */
+  guard(kok.state === 'ready' ? 120000 : 180000);
   ttsGet(text).then(function(blob){
     if(voiceOut.stopped || token !== voiceToken) return;
     if(!blob){
@@ -3495,6 +3517,7 @@ function voiceNext(){
   }).catch(function(e){
     if(voiceOut.stopped || token !== voiceToken) return;
     voiceLastError = voiceLastError || (e && e.message) || 'voix indisponible';
+    try{ NLOG.warn('voix', 'synthèse ratée : ' + voiceLastError); }catch(e2){}
     systemSpeak(text, advance);
     guard(Math.min(25000, 1400 + text.length * 110));
   });
@@ -3525,28 +3548,14 @@ function voiceStreamStart(){ voiceBuf = ''; voiceOut.mute = false; voiceOut.spok
 function voiceFeed(chunk){
   if(!wantVoice() || voiceOut.mute) return;
   voiceBuf += String(chunk || '');
+  /* on coupe au premier bloc de code : il ne se lit pas */
   var fence = voiceBuf.search(/```|~~~|\{"actions"/);
   if(fence >= 0){ voiceBuf = voiceBuf.slice(0, fence); voiceOut.mute = true; }
-  var cut = -1;
-  var m = voiceBuf.match(/^[\s\S]*?[.!?…]+["'»)\]]*\s/);
-  if(m) cut = m[0].length;
-  if(cut < 0){
-    // une virgule suffit à lancer une première phrase : la voix démarre plus tôt
-    var c2 = voiceBuf.match(/^[\s\S]{18,}?[,;:]\s/);
-    if(c2) cut = c2[0].length;
-  }
-  if(cut < 0 && voiceBuf.length > 180){
-    var sp = voiceBuf.lastIndexOf(' ');
-    if(sp > 60) cut = sp + 1;
-  }
-  if(cut > 0){
-    var piece = voiceBuf.slice(0, cut);
-    voiceBuf = voiceBuf.slice(cut);
-    voiceSay(piece);
-  }
 }
+/* On lit la réponse complète, une seule fois, à la fin du flux.
+   Avant, chaque morceau lançait une synthèse et annulait la précédente :
+   une lecture sur trente aboutissait. */
 function voiceStreamEnd(){
-  /* même si un bloc de code a coupé la lecture, on lit ce qui reste */
   if(wantVoice() && voiceBuf.trim()) voiceSay(voiceBuf);
   voiceBuf = '';
 }
