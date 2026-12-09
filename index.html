@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.7.0">
+<meta name="app-version" content="1.7.1">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -713,7 +713,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         </label>
         <p class="status" id="ttsNote"></p>
         <p class="sec-desc" style="margin-top:8px">En mode direct (touche ondes), Nova parle toujours à voix haute, même si cette option est coupée.</p>
-        <p class="sec-desc" style="margin-top:10px">Nova lit les réponses avec Kokoro, un modèle de voix qui tourne sur le téléphone. Le modèle (310 Mo) se télécharge une seule fois depuis Hugging Face, puis reste dans le cache. Les 55 voix viennent du même dépôt. Une voix d'une autre langue lit le français avec son accent.</p>
+        <p class="sec-desc" style="margin-top:10px">Nova lit les réponses avec Kokoro, un modèle de voix qui tourne sur le téléphone. Le modèle compact (93 Mo) se télécharge une seule fois depuis Hugging Face, puis reste dans le cache. Les 55 voix viennent du même dépôt. Une voix d'une autre langue lit le français avec son accent.</p>
         <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
         <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
         <div id="sttKeyRow" hidden>
@@ -938,7 +938,15 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
 <script type="text/plain" id="kokWorkerSrc">
 var ORT_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 var REPO = 'https://huggingface.co/Nyxie-AI/KokoroTTS/resolve/main/';
-var CACHE = 'nova-kokoro-v1', SR = 24000;
+/* Deux modèles, du plus léger au plus lourd. Le quantifié (93 Mo) tient dans
+   la mémoire d'un téléphone ; le complet (325 Mo) ne sert que si le premier
+   échoue. Les deux prennent les mêmes entrées : input_ids, style, speed. */
+var MODELS = [
+  { url:'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
+    label:'modèle vocal compact', mb:93 },
+  { url:REPO + 'model.onnx', label:'modèle vocal complet', mb:325 }
+];
+var CACHE = 'nova-kokoro-v2', OLD_CACHE = 'nova-kokoro-v1', SR = 24000;
 var sess = null, vocab = null, pad = 0, state = 'idle', loading = null, voices = {};
 function note(t, p){ self.postMessage({ type:'progress', text:t, pct:(typeof p === 'number' ? p : -1) }); }
 function cacheOpen(){
@@ -965,28 +973,47 @@ async function getFile(url, label){
   try{ r = await fetch(url, { mode:'cors' }); }
   catch(e){ throw new Error(label + ' : réseau indisponible'); }
   if(!r.ok) throw new Error(label + ' : HTTP ' + r.status);
-  var total = parseInt(r.headers.get('content-length') || '0', 10), chunks = [], loaded = 0, last = 0;
+  var total = parseInt(r.headers.get('content-length') || '0', 10), chunks = null, loaded = 0, last = 0, out = null;
+  /* Un seul tampon, à la taille annoncée : plus de double copie du modèle
+     en mémoire. La copie en fin de téléchargement faisait dépasser la
+     mémoire du téléphone, qui fermait alors l'onglet à 100 %. */
   if(r.body && r.body.getReader){
     var rd = r.body.getReader();
+    if(total > 0 && total < 1200000000) out = new Uint8Array(total);
+    if(!out) chunks = [];
     for(;;){
       var st = await rd.read();
       if(st.done) break;
-      chunks.push(st.value);
-      loaded += st.value.length;
+      var v = st.value;
+      if(out){
+        if(loaded + v.length > out.length){
+          var grown = new Uint8Array(Math.max(out.length + 1048576, loaded + v.length));
+          grown.set(out.subarray(0, loaded));
+          out = grown;
+        }
+        out.set(v, loaded);
+      }else{
+        chunks.push(v);
+      }
+      loaded += v.length;
       var now = Date.now();
       if(total && now - last > 250){
         last = now;
-        var pct = Math.round(loaded / total * 100);
+        var pct = Math.min(100, Math.round(loaded / total * 100));
         note('Téléchargement ' + label + ' : ' + pct + ' % (' + Math.round(loaded / 1048576) + ' / ' + Math.round(total / 1048576) + ' Mo)', pct);
       }
     }
   }else{
     var ab = await r.arrayBuffer();
-    chunks = [new Uint8Array(ab)];
+    out = new Uint8Array(ab);
     loaded = ab.byteLength;
   }
-  var out = join(chunks, loaded);
-  chunks = null;
+  if(!out){
+    out = join(chunks, loaded);
+    chunks = null;
+  }else if(out.length !== loaded){
+    out = out.slice(0, loaded);
+  }
   if(c){
     try{ await c.put(url, new Response(out, { headers:{ 'content-type':'application/octet-stream' } })); }
     catch(e){ note(label + ' non gardé en cache (mémoire pleine).', -1); }
@@ -1002,10 +1029,36 @@ async function init(){
     if(!self.ort) throw new Error('bibliothèque ONNX non chargée');
     ort.env.wasm.numThreads = 1;
     ort.env.wasm.wasmPaths = ORT_URL;
-    var buf = await getFile(REPO + 'model.onnx', 'modèle vocal');
-    note('Création du moteur vocal (quelques secondes)…', 97);
-    sess = await ort.InferenceSession.create(buf, { executionProviders:['wasm'], graphOptimizationLevel:'all' });
-    buf = null;
+    /* L'ancien cache v1 garde 325 Mo sur le téléphone : on le supprime. */
+    try{ if(self.caches && caches.delete) caches.delete(OLD_CACHE); }catch(e){}
+    var lastErr = null;
+    var mem = (self.navigator && navigator.deviceMemory) || 0;
+    for(var mi = 0; mi < MODELS.length && !sess; mi++){
+      /* Le modèle complet demande environ 1,7 Go : inutile de le tenter sur
+         un téléphone de 4 Go ou moins, l'onglet serait fermé. */
+      if(mi > 0 && mem > 0 && mem < 4) break;
+      var mdl = MODELS[mi], buf = null;
+      try{
+        buf = await getFile(mdl.url, mdl.label + ' (' + mdl.mb + ' Mo)');
+      }catch(e){
+        lastErr = e;
+        if(mi < MODELS.length - 1) note('Modèle compact indisponible, essai du modèle complet…', 96);
+        continue;
+      }
+      try{
+        note('Création du moteur vocal (quelques secondes)…', 97);
+        sess = await ort.InferenceSession.create(buf, { executionProviders:['wasm'], graphOptimizationLevel:'all' });
+      }catch(e){
+        lastErr = e; sess = null;
+        /* Fichier abîmé dans le cache : on le jette pour le retélécharger.
+           On ne tente pas le gros modèle : il demande encore plus de mémoire. */
+        try{ var cc = await cacheOpen(); if(cc) await cc.delete(mdl.url); }catch(e2){}
+        break;
+      }finally{
+        buf = null;
+      }
+    }
+    if(!sess) throw (lastErr || new Error('moteur vocal indisponible'));
     var tb = await getFile(REPO + 'tokenizer.json', 'tokenizer');
     var tok = JSON.parse(new TextDecoder().decode(new Uint8Array(tb)));
     vocab = (tok && tok.model && tok.model.vocab) || {};
@@ -1017,7 +1070,7 @@ async function init(){
   try{ await loading; }
   catch(e){
     state = 'error'; loading = null; sess = null;
-    if(e && e.name === 'RangeError') throw new Error('mémoire insuffisante pour le modèle');
+    if(e && (e.name === 'RangeError' || /out of memory|memory access|allocation failed|abort\(/i.test(String(e.message || '')))) throw new Error('mémoire insuffisante pour le modèle');
     throw e;
   }
 }
@@ -2916,7 +2969,7 @@ var KOK = {
   repo:'https://huggingface.co/Nyxie-AI/KokoroTTS/resolve/main/',
   model:'model.onnx', tok:'tokenizer.json',
   ort:'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/',
-  cache:'nova-kokoro-v1', sr:24000, mb:310
+  cache:'nova-kokoro-v2', sr:24000, mb:93
 };
 var kok = { state:'idle', err:'', pct:0, worker:null, pending:{}, seq:0, abort:0,
             loading:null, idle:null, booted:false, told:false };
@@ -2961,6 +3014,9 @@ function kokMsg(m){
       toast('Premier chargement de la voix : ' + KOK.mb + ' Mo depuis Hugging Face.');
     }
     if(kok.state === 'loading') kokNote(m.text || 'Préparation…', typeof m.pct === 'number' ? m.pct : -1);
+    /* Un téléchargement lent ne doit pas être coupé par le délai d'attente :
+       chaque nouvelle progression repousse la limite. */
+    for(var pid in kok.pending){ if(kok.pending[pid] && kok.pending[pid].bump) kok.pending[pid].bump(); }
     return;
   }
   if(m.type === 'error'){
@@ -3000,14 +3056,20 @@ function kokAsk(type, data, ms){
   catch(e){ kokFail(e.message); return Promise.reject(new Error(kok.err)); }
   var id = ++kok.seq;
   return new Promise(function(res, rej){
-    var timer = setTimeout(function(){
-      if(!kok.pending[id]) return;
-      delete kok.pending[id];
-      rej(new Error('le moteur vocal ne répond pas'));
-    }, ms || 180000);
+    var timer = null;
+    function arm(){
+      if(timer) clearTimeout(timer);
+      timer = setTimeout(function(){
+        if(!kok.pending[id]) return;
+        delete kok.pending[id];
+        rej(new Error('le moteur vocal ne répond pas'));
+      }, ms || 180000);
+    }
+    arm();
     kok.pending[id] = {
       resolve:function(v){ clearTimeout(timer); res(v); },
-      reject:function(e){ clearTimeout(timer); rej(e); }
+      reject:function(e){ clearTimeout(timer); rej(e); },
+      bump:arm
     };
     var msg = { id:id, type:type };
     if(data) for(var k in data){ if(Object.prototype.hasOwnProperty.call(data, k)) msg[k] = data[k]; }
@@ -4908,7 +4970,7 @@ if($('kokFree')) $('kokFree').addEventListener('click', function(){
   toast('Mémoire vocale libérée.');
 });
 if($('kokClear')) $('kokClear').addEventListener('click', function(){
-  if(!window.confirm('Supprimer le modèle vocal du cache ? Il faudra re-télécharger 325 Mo.')) return;
+  if(!window.confirm('Supprimer le modèle vocal du cache ? Il faudra re-télécharger 93 Mo.')) return;
   kokClear();
 });
 if($('rateSelect')) $('rateSelect').addEventListener('change', function(){
