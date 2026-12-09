@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.3.0">
+<meta name="app-version" content="1.3.2">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -134,6 +134,8 @@ main{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:66px 1
   background:linear-gradient(180deg,#151122,#110e1a);border:1px solid var(--line-soft);
   border-bottom-left-radius:6px;
 }
+.bubble pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.4);border:1px solid var(--line-soft);white-space:pre;overflow-x:auto;font-size:12.5px;line-height:1.45;font-family:ui-monospace,Menlo,Consolas,monospace}
+.bubble pre code{white-space:pre;font:inherit;background:none;padding:0}
 .msg.bot .bubble.error{color:#ffc2cc;border-color:rgba(255,120,150,.28);background:rgba(60,20,34,.35)}
 .msg.with-actions{flex-wrap:wrap}
 .msg-actions{flex-basis:100%;display:flex;gap:7px;padding-left:42px;margin-top:-2px;flex-wrap:wrap}
@@ -1075,12 +1077,13 @@ function isOverloaded(res){
   return /overload|surcharg|rate.?limit|too many requests|quota|resource_exhausted|capacity|busy|temporar|try again|unavailable|retry/i.test(msg);
 }
 async function chatRequest(url, headers, body, onRetry){
-  var attempt = 0;
+  var attempt = 0, t0 = Date.now();
   for(;;){
     var r = await req(url, { method:'POST', headers:headers, body:JSON.stringify(body) }, 120000);
     if(r.ok || !isOverloaded(r)) return r;
     attempt++;
-    if(attempt > 40) return r;
+    // on s'acharne, mais avec une limite : au-delà, mieux vaut afficher l'erreur
+    if(attempt > 12 || Date.now() - t0 > 45000) return r;
     if(onRetry) onRetry(attempt);
     await sleep(attempt === 1 ? 0 : Math.min(300 * attempt, 2000));
   }
@@ -1116,7 +1119,10 @@ async function chatCall(svc, key, model, history, system, maxTokens, onRetry){
     retryBody.max_completion_tokens = max;
     r = await chatRequest(url, headers, retryBody, onRetry);
   }
-  if(!r.ok) throw new Error(errMessage(r));
+  if(!r.ok){
+    if(r.status === 401 || r.status === 403) throw new Error('clé refusée (' + r.status + ') : vérifiez la clé dans les paramètres');
+    throw new Error(errMessage(r));
+  }
   var j = r.json || {};
   var out = '';
   if(svc.kind === 'anthropic'){
@@ -1308,7 +1314,9 @@ function messageNode(role, text, isError, idx, actList){
   }
   var b = document.createElement('div');
   b.className = 'bubble' + (isError ? ' error' : '');
-  b.textContent = text;
+  // une bulle encore vide est la réponse en cours : on montre des points
+  b.textContent = text || (role !== 'user' ? '…' : '');
+  if(text.indexOf('```') >= 0) richCode(b, text);
   row.appendChild(b);
   if(role !== 'user' && !isError && typeof idx === 'number'){
     var acts = document.createElement('div');
@@ -1321,6 +1329,23 @@ function messageNode(role, text, isError, idx, actList){
     if(Array.isArray(actList) && actList.length) row.appendChild(actionCard(actList));
   }
   return row;
+}
+/* Blocs de code : lisibles, sans jamais interpréter le contenu comme du HTML. */
+function richCode(el, text){
+  var re = /```[a-zA-Z0-9+#.-]*[ \t]*\n?([\s\S]*?)```/g, last = 0, m;
+  var frag = document.createDocumentFragment();
+  while((m = re.exec(text)) !== null){
+    if(m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+    var pre = document.createElement('pre');
+    var code = document.createElement('code');
+    code.textContent = String(m[1] || '').replace(/\s+$/, '');
+    pre.appendChild(code);
+    frag.appendChild(pre);
+    last = re.lastIndex;
+  }
+  if(last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+  el.textContent = '';
+  el.appendChild(frag);
 }
 function actionCard(list){
   var card = document.createElement('div');
@@ -1971,12 +1996,15 @@ function voiceNext(){
     if(voiceOut.stopped || token !== voiceToken) return;
     if(!blob){
       voiceOut.fails = (voiceOut.fails || 0) + 1;
-      if((live.on || cfg.speak) && voiceOut.fails === 2) toast('Voix neuronale indisponible : voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
+      if(voiceOut.fails >= 1 && !voiceOut.told){
+        voiceOut.told = true;
+        toast('Voix neuronale indisponible : voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
+      }
       systemSpeak(text, advance);
       guard(Math.min(25000, 1400 + text.length * 110));
       return;
     }
-    voiceOut.fails = 0;
+    voiceOut.fails = 0; voiceOut.told = false;
     function startGuard(){ guard(Math.min(25000, 1400 + text.length * 110)); }
     function elementPlay(){
       try{
@@ -2691,7 +2719,7 @@ async function transcribeBlob(blob){
     // gemini-3.5-transcribe est le moteur dédié à la transcription : il entend
     // beaucoup mieux qu'un modèle de chat, qui inventait des phrases au hasard.
     var tries = ['gemini-3.5-transcribe', cfg.model || 'gemini-2.5-flash'];
-    var lastErr = null;
+    var lastErr = null, fatal = false;
     for(var gi=0; gi<tries.length; gi++){
       var isT = tries[gi].indexOf('transcribe') >= 0;
       var gparts = [{ inline_data:{ mime_type: mime, data: data } }];
@@ -2701,7 +2729,11 @@ async function transcribeBlob(blob){
         : { maxOutputTokens: 600, temperature: 0, responseMimeType: 'text/plain' } };
       try{
         var rG = await req(geminiUrl(svc, tries[gi], key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(bodyG) }, 25000);
-        if(!rG.ok){ lastErr = new Error(errMessage(rG)); continue; }
+        if(!rG.ok){
+          lastErr = new Error(errMessage(rG));
+          if(isOverloaded(rG)){ fatal = true; break; }   // saturé : la reprise générale s'en occupe
+          continue;
+        }
         var jG = rG.json || {};
         var candG = (jG.candidates || [])[0] || {};
         var txtG = (((candG.content || {}).parts) || []).map(function(p){
@@ -2709,13 +2741,14 @@ async function transcribeBlob(blob){
         }).join(' ');
         var outG = cleanTranscript(txtG);
         if(outG) return outG;
-      }catch(eG){ lastErr = eG; }
+      }catch(eG){ lastErr = eG; fatal = true; break; }
     }
+    if(fatal) throw lastErr;
     throw lastErr || new Error('Google AI n’a rien transcrit. Utilisez Groq ou OpenAI.');
   }
   // turbo d'abord : même qualité sur de la voix, deux à trois fois plus rapide
   var models = svc.id === 'groq' ? ['whisper-large-v3-turbo', 'whisper-large-v3'] : ['gpt-4o-mini-transcribe', 'whisper-1', 'gpt-transcribe'];
-  var lastErr = null;
+  var lastErr = null, fatalO = false;
   for(var mi=0; mi<models.length; mi++){
     try{
       var fd = new FormData();
@@ -2726,10 +2759,15 @@ async function transcribeBlob(blob){
       fd.append('response_format', 'json');
       fd.append('temperature', '0');
       var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 20000);
-      if(!rr.ok){ lastErr = new Error(errMessage(rr)); continue; }
+      if(!rr.ok){
+        lastErr = new Error(errMessage(rr));
+        if(isOverloaded(rr)){ fatalO = true; break; }   // saturé : inutile d'essayer l'autre modèle
+        continue;
+      }
       return cleanTranscript((rr.json || {}).text || '');
-    }catch(e){ lastErr = e; }
+    }catch(e){ lastErr = e; fatalO = true; break; }
   }
+  if(fatalO) throw lastErr;
   throw lastErr || new Error('Transcription impossible.');
 }
 function recognitionOnce(){
@@ -3163,9 +3201,10 @@ styleSave.addEventListener('click', function(){
 
 /* ---------- infos sur moi ---------- */
 function fmtDate(ts){
-  try{
-    return new Date(ts).toLocaleDateString('fr-FR', { day:'numeric', month:'short' });
-  }catch(e){ return ''; }
+  if(ts === undefined || ts === null || ts === '') return '';
+  var d = new Date(ts);
+  if(isNaN(d.getTime())) return '';
+  try{ return d.toLocaleDateString('fr-FR', { day:'numeric', month:'short' }); }catch(e){ return ''; }
 }
 function listRow(text, date, onDelete){
   var row = document.createElement('div');
