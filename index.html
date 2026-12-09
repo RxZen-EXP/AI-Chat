@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.4.1">
+<meta name="app-version" content="1.5.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -462,6 +462,120 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 @media (max-width:520px){
   .starters{grid-template-columns:1fr}
 }
+
+/* ---------- nouveautés 1.5 : thème, taille du texte, copie, épingles, retour en bas ---------- */
+:root{--fs:1}
+.bubble{font-size:calc(14.5px * var(--fs))}
+#input{font-size:calc(14.5px * var(--fs))}
+@media (max-width:520px){ .bubble{font-size:calc(14px * var(--fs))} }
+.msg-time{font-size:10.5px;color:#7d7699;align-self:center;margin-left:2px;white-space:nowrap}
+.seg{
+  display:flex;gap:6px;padding:4px;border-radius:12px;
+  background:rgba(255,255,255,.03);border:1px solid var(--line-soft);
+}
+.seg-btn{flex:1 1 0;padding:8px 6px;border-radius:9px;font-size:12.5px;color:#b4adcd;transition:.15s;white-space:nowrap}
+.seg-btn.on{
+  background:linear-gradient(135deg,rgba(168,85,247,.32),rgba(124,58,237,.18));color:#fff;
+  box-shadow:inset 0 0 0 1px rgba(168,85,247,.32);
+}
+#jumpBtn{
+  position:fixed;right:14px;bottom:calc(112px + env(safe-area-inset-bottom));z-index:30;
+  width:42px;height:42px;border-radius:50%;display:none;place-items:center;
+  background:rgba(24,18,38,.92);border:1px solid rgba(168,85,247,.4);color:#e7ddff;
+  box-shadow:0 10px 26px rgba(0,0,0,.45);backdrop-filter:blur(10px);
+}
+#jumpBtn.show{display:grid}
+#jumpBtn svg{width:18px;height:18px}
+#netBar{
+  position:fixed;left:0;right:0;top:var(--vv-top,0px);z-index:88;
+  padding:6px 12px;font-size:12.5px;text-align:center;color:#fff;
+  background:#b45309;transform:translateY(-130%);transition:transform .25s;
+}
+#netBar.show{transform:none}
+
+/* thème clair */
+html[data-theme="light"]{
+  --bg:#f7f5fd; --bg2:#fff; --panel:#fff; --panel2:#f2eefb;
+  --text:#1c1729; --muted:#6a6382;
+  --violet-soft:rgba(124,58,237,.1);
+  --line:rgba(90,60,170,.2); --line-soft:rgba(30,15,60,.1);
+  --glow:rgba(124,58,237,.22);
+}
+html[data-theme="light"] body{
+  background:
+    radial-gradient(880px 520px at 8% -12%,rgba(124,58,237,.13),transparent 62%),
+    radial-gradient(760px 520px at 96% 108%,rgba(168,85,247,.1),transparent 60%),
+    var(--bg);
+}
+html[data-theme="light"] .icon-btn{background:#fff;color:#4a4166}
+html[data-theme="light"] #menuBtn{background:rgba(255,255,255,.92);color:#2c2440;box-shadow:0 8px 24px rgba(60,30,140,.14)}
+html[data-theme="light"] #scrim{background:rgba(30,20,50,.35)}
+html[data-theme="light"] #drawer{background:linear-gradient(180deg,#fff,#f6f2fe);box-shadow:26px 0 60px rgba(60,30,140,.16)}
+html[data-theme="light"] .nav{color:#2c2440}
+html[data-theme="light"] .nav.primary{color:#4c1d95}
+html[data-theme="light"] .nav:hover{background:rgba(124,58,237,.08)}
+html[data-theme="light"] .hlabel{color:#8b83a3}
+html[data-theme="light"] .hitem{color:#3d3557}
+html[data-theme="light"] .hitem:hover{background:rgba(124,58,237,.07);color:#1c1729}
+html[data-theme="light"] .hitem.active{background:rgba(124,58,237,.14);color:#1c1729}
+html[data-theme="light"] .hint-empty{color:#8b83a3}
+html[data-theme="light"] .hsearch input{background:#fff}
+html[data-theme="light"] .hrow .hmenu{color:#4a4166}
+html[data-theme="light"] .hacts button{background:#fff;color:#4a4166}
+html[data-theme="light"] .hacts button:hover{background:rgba(124,58,237,.12);color:#1c1729}
+html[data-theme="light"] .empty h1{background:linear-gradient(135deg,#3b1e78,#7c3aed);-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-theme="light"] .empty p{color:#6a6382}
+html[data-theme="light"] .msg.bot .bubble{background:#fff;border-color:rgba(90,60,170,.16);box-shadow:0 2px 10px rgba(60,30,140,.07)}
+html[data-theme="light"] .msg.bot .bubble.error{color:#9f1239;background:#fff1f4;border-color:rgba(200,50,90,.25)}
+html[data-theme="light"] .bubble pre{background:#f2eefb;color:#2c2440;border-color:rgba(90,60,170,.16)}
+html[data-theme="light"] .msg-btn{color:#5c5379;background:#fff}
+html[data-theme="light"] .msg-btn:hover{color:#1c1729}
+html[data-theme="light"] .msg-time{color:#8b83a3}
+html[data-theme="light"] .act-name{color:#2c2440}
+html[data-theme="light"] .act-row{background:rgba(124,58,237,.07);border-color:rgba(124,58,237,.18)}
+html[data-theme="light"] .field{background:#fff;box-shadow:0 10px 30px rgba(60,30,140,.1)}
+html[data-theme="light"] #input::placeholder{color:#9891ad}
+html[data-theme="light"] #micBtn,html[data-theme="light"] #liveBtn,html[data-theme="light"] #photoBtn{background:#fff;color:#4a4166}
+html[data-theme="light"] .hint{color:#8b83a3}
+html[data-theme="light"] .sheet{background:radial-gradient(700px 420px at 100% -10%,rgba(124,58,237,.1),transparent 60%),var(--bg)}
+html[data-theme="light"] .panel-head{background:rgba(255,255,255,.82)}
+html[data-theme="light"] .panel-head h1{color:#1c1729}
+html[data-theme="light"] .card{background:#fff;box-shadow:0 2px 12px rgba(60,30,140,.06)}
+html[data-theme="light"] .card h2{color:#4c1d95}
+html[data-theme="light"] .sec-desc{color:#6a6382}
+html[data-theme="light"] .lbl{color:#4c1d95}
+html[data-theme="light"] .select select,html[data-theme="light"] input[type=password],html[data-theme="light"] input[type=text],html[data-theme="light"] textarea{background:#fbf9ff;border-color:rgba(90,60,170,.22);color:#1c1729}
+html[data-theme="light"] .select option{background:#fff;color:#1c1729}
+html[data-theme="light"] .btn{background:#fff;color:#2c2440}
+html[data-theme="light"] .btn.primary{background:linear-gradient(135deg,#a855f7,#7c3aed);color:#fff}
+html[data-theme="light"] .panel-foot{background:rgba(255,255,255,.85)}
+html[data-theme="light"] .saved-note{color:#6a6382}
+html[data-theme="light"] .tabs{background:#fff}
+html[data-theme="light"] .tab{color:#5c5379}
+html[data-theme="light"] .tab:hover{color:#1c1729}
+html[data-theme="light"] .tab.active{color:#fff}
+html[data-theme="light"] .item{background:#faf8ff}
+html[data-theme="light"] .item .date{color:#8b83a3}
+html[data-theme="light"] .del{color:#6a6382}
+html[data-theme="light"] .switch-row{color:#2c2440}
+html[data-theme="light"] .switch{background:rgba(90,60,170,.16)}
+html[data-theme="light"] .switch i{background:#fff}
+html[data-theme="light"] .sc-chip,html[data-theme="light"] .starter{background:#fff;color:#3d3557}
+html[data-theme="light"] .starter b{color:#1c1729}
+html[data-theme="light"] .starter:hover{color:#1c1729}
+html[data-theme="light"] .photo-chip{background:#fff}
+html[data-theme="light"] .log-row{background:#faf8ff}
+html[data-theme="light"] .log-row .h{color:#3d3557}
+html[data-theme="light"] .log-row .t{color:#8b83a3}
+html[data-theme="light"] #scInput{background:#fbf9ff;border-color:rgba(90,60,170,.22);color:#1c1729}
+html[data-theme="light"] .mic-card{background:#fff}
+html[data-theme="light"] .mic-card h3,html[data-theme="light"] .mic-card b{color:#1c1729}
+html[data-theme="light"] .mic-card p,html[data-theme="light"] .mic-card ol{color:#4a4166}
+html[data-theme="light"] .seg{background:#f7f3ff}
+html[data-theme="light"] .seg-btn{color:#5c5379}
+html[data-theme="light"] .seg-btn.on{background:linear-gradient(135deg,#7c3aed,#6d28d9);color:#fff;box-shadow:none}
+html[data-theme="light"] #jumpBtn{background:#fff;color:#4c1d95;box-shadow:0 10px 26px rgba(60,30,140,.18)}
+html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
 </style>
 </head>
 <body>
@@ -473,6 +587,8 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
     <button class="btn sm" id="laterBtn">Plus tard</button>
   </div>
 </div>
+
+<div id="netBar" role="status"></div>
 
 <div id="scrim"></div>
 
@@ -628,6 +744,24 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
       </section>
 
       <section class="card">
+        <h2>Affichage</h2>
+        <p class="sec-desc">Choisissez le thème et la taille du texte. Ces réglages restent sur ce téléphone et s'appliquent tout de suite.</p>
+        <label class="lbl">Thème</label>
+        <div class="seg" id="themeSeg" role="group" aria-label="Thème">
+          <button type="button" class="seg-btn" data-theme="dark">Sombre</button>
+          <button type="button" class="seg-btn" data-theme="light">Clair</button>
+          <button type="button" class="seg-btn" data-theme="auto">Auto</button>
+        </div>
+        <label class="lbl" style="margin-top:14px">Taille du texte</label>
+        <div class="seg" id="fontSeg" role="group" aria-label="Taille du texte">
+          <button type="button" class="seg-btn" data-fs="0.92">Petit</button>
+          <button type="button" class="seg-btn" data-fs="1">Normal</button>
+          <button type="button" class="seg-btn" data-fs="1.14">Grand</button>
+        </div>
+        <p class="status" id="dispNote"></p>
+      </section>
+
+      <section class="card">
         <h2>Surveillance des mises à jour</h2>
         <p class="sec-desc">Toutes les 5 secondes, l'appli compare sa version avec le fichier publié sur GitHub. Une nouvelle version affiche le bandeau en haut de l'écran, même pendant une conversation. En arrière-plan, la surveillance se met en pause.</p>
         <p class="status" id="updNote">—</p>
@@ -646,6 +780,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap">
           <button class="btn sm" id="exportBtn">Exporter</button>
           <button class="btn sm" id="importBtn">Importer</button>
+          <button class="btn sm" id="wipeBtn">Tout effacer</button>
         </div>
         <input type="file" id="importFile" accept="application/json,.json" hidden>
         <p class="status" id="backupNote"></p>
@@ -746,6 +881,10 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
   </div>
 </section>
 
+<button id="jumpBtn" type="button" aria-label="Aller en bas de la conversation" title="Aller en bas">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v15M6 13l6 6 6-6"/></svg>
+</button>
+
 <div id="toast" role="status"></div>
 
 <input type="file" id="micFile" accept="audio/*" hidden>
@@ -789,6 +928,57 @@ function lsGet(key, fb){
 }
 function lsSet(key, val){
   try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
+}
+
+/* ---------- affichage : thème clair/sombre, taille du texte ---------- */
+var DISP_KEY = 'nova:disp';
+var disp = lsGet(DISP_KEY, null) || { theme:'dark', fs:1 };
+if(!disp.theme) disp.theme = 'dark';
+if(!disp.fs) disp.fs = 1;
+function applyDisplay(){
+  var t = disp.theme || 'dark';
+  if(t === 'auto'){
+    t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  }
+  document.documentElement.setAttribute('data-theme', t);
+  document.documentElement.style.setProperty('--fs', String(disp.fs || 1));
+  var m = document.querySelector('meta[name="theme-color"]');
+  if(m) m.setAttribute('content', t === 'light' ? '#f7f5fd' : '#07060b');
+  var segs = document.querySelectorAll('#themeSeg .seg-btn');
+  for(var i=0;i<segs.length;i++) segs[i].classList.toggle('on', segs[i].getAttribute('data-theme') === disp.theme);
+  var fss = document.querySelectorAll('#fontSeg .seg-btn');
+  for(var k=0;k<fss.length;k++) fss[k].classList.toggle('on', parseFloat(fss[k].getAttribute('data-fs')) === disp.fs);
+  var note = document.getElementById('dispNote');
+  if(note) note.textContent = 'Thème ' + (disp.theme === 'light' ? 'clair' : disp.theme === 'auto' ? 'automatique' : 'sombre') +
+    ' · texte ' + (disp.fs > 1 ? 'grand' : disp.fs < 1 ? 'petit' : 'normal') + '.';
+}
+function setDisp(patch){
+  for(var k in patch){ if(Object.prototype.hasOwnProperty.call(patch,k)) disp[k] = patch[k]; }
+  lsSet(DISP_KEY, disp);
+  applyDisplay();
+}
+applyDisplay();
+(function bindDisplay(){
+  function bind(sel, attr, prop, num){
+    var btns = document.querySelectorAll(sel + ' .seg-btn');
+    for(var i=0;i<btns.length;i++){
+      (function(btn){
+        btn.addEventListener('click', function(){
+          var v = btn.getAttribute(attr);
+          var patch = {};
+          patch[prop] = num ? parseFloat(v) : v;
+          setDisp(patch);
+        });
+      })(btns[i]);
+    }
+  }
+  bind('#themeSeg', 'data-theme', 'theme', false);
+  bind('#fontSeg', 'data-fs', 'fs', true);
+})();
+if(window.matchMedia){
+  try{
+    window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', function(){ if(disp.theme === 'auto') applyDisplay(); });
+  }catch(e){}
 }
 function uid(){ return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 
@@ -1527,6 +1717,22 @@ var currentId = lsGet(K.cur, null);
 var memory = lsGet(K.mem, []) || [];
 var aboutMe = lsGet(K.me, []) || [];
 var reqLog = [];
+/* Brouillons : le texte tapé survivre à un redémarrage de l'appli. */
+var drafts = lsGet('nova:drafts', {}) || {};
+if(typeof drafts !== 'object' || Array.isArray(drafts)) drafts = {};
+function draftKey(){ return currentId || '_new'; }
+function saveDraft(){
+  if(!input) return;
+  var k = draftKey(), v = input.value;
+  if(v && v.trim()) drafts[k] = v;
+  else delete drafts[k];
+  lsSet('nova:drafts', drafts);
+}
+function restoreDraft(){
+  if(!input) return;
+  input.value = Object.prototype.hasOwnProperty.call(drafts, draftKey()) ? String(drafts[draftKey()] || '') : '';
+  resizeInput(); updateSendState();
+}
 function saveCfg(){ lsSet(K.cfg, cfg); }
 function saveChats(){ lsSet(K.chats, chats); lsSet(K.cur, currentId); }
 function currentChat(){
@@ -1583,6 +1789,7 @@ $('newChatBtn').addEventListener('click', function(){
   saveChats();
   closeDrawer();
   renderChat();
+  restoreDraft();
   renderHistory();
   input.focus();
 });
@@ -1602,7 +1809,7 @@ function renderHistory(){
   var raw = hSearch ? String(hSearch.value || '').trim() : '';
   var q = raw.toLowerCase();
   var list = chats.filter(function(c){ return c.messages && c.messages.length && historyMatch(c, q); })
-                  .sort(function(a,b){ return (b.updatedAt||0) - (a.updatedAt||0); });
+                  .sort(function(a,b){ return ((b.pin?1:0) - (a.pin?1:0)) || ((b.updatedAt||0) - (a.updatedAt||0)); });
   historyEl.innerHTML = '';
   if(!list.length){
     var p = document.createElement('div');
@@ -1616,7 +1823,7 @@ function renderHistory(){
     row.className = 'hrow';
     var b = document.createElement('button');
     b.className = 'hitem' + (c.id === currentId ? ' active' : '');
-    b.textContent = c.title || 'Conversation';
+    b.textContent = (c.pin ? '\ud83d\udccc ' : '') + (c.title || 'Conversation');
     b.title = c.title || '';
     b.addEventListener('click', function(){
       currentId = c.id;
@@ -1624,6 +1831,7 @@ function renderHistory(){
       saveChats();
       closeDrawer();
       renderChat();
+      restoreDraft();
       renderHistory();
     });
     var mb = document.createElement('button');
@@ -1669,11 +1877,33 @@ function renderHistory(){
       saveChats();
       renderHistory();
       renderChat();
+      restoreDraft();
       toast('Conversation supprimée.');
     });
 
+    var pin = document.createElement('button');
+    pin.type = 'button';
+    pin.textContent = c.pin ? 'Détacher' : 'Épingler';
+    pin.addEventListener('click', function(){
+      c.pin = !c.pin;
+      saveChats();
+      renderHistory();
+      toast(c.pin ? 'Conversation épinglée.' : 'Conversation détachée.');
+    });
+
+    var dl = document.createElement('button');
+    dl.type = 'button';
+    dl.textContent = 'Télécharger';
+    dl.addEventListener('click', function(){
+      var safe = String(c.title || 'nova').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40) || 'nova';
+      if(download('nova-' + safe + '.txt', chatText(c), 'text/plain')) toast('Fichier texte prêt.');
+      else toast('Téléchargement impossible ici.');
+    });
+
+    acts.appendChild(pin);
     acts.appendChild(rn);
     acts.appendChild(sh);
+    acts.appendChild(dl);
     acts.appendChild(de);
     row.appendChild(b);
     row.appendChild(mb);
@@ -1689,10 +1919,17 @@ function renderChat(){
   messagesEl.innerHTML = '';
   if(!chat || !chat.messages.length){ emptyEl.style.display = ''; return; }
   emptyEl.style.display = 'none';
-  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i, m.acts, m.img)); });
+  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i, m.acts, m.img, m.at)); });
   scrollToBottom();
 }
-function messageNode(role, text, isError, idx, actList, img){
+function fmtClock(ts){
+  try{
+    var d = new Date(ts);
+    if(isNaN(d.getTime())) return '';
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }catch(e){ return ''; }
+}
+function messageNode(role, text, isError, idx, actList, img, at){
   var row = document.createElement('div');
   row.className = 'msg ' + (role === 'user' ? 'user' : 'bot') + (role === 'user' ? '' : ' with-actions');
   if(role !== 'user'){
@@ -1713,6 +1950,12 @@ function messageNode(role, text, isError, idx, actList, img){
     b.insertBefore(im, b.firstChild);
   }
   row.appendChild(b);
+  if(role === 'user' && at){
+    var ut = document.createElement('span');
+    ut.className = 'msg-time';
+    ut.textContent = fmtClock(at);
+    row.appendChild(ut);
+  }
   if(role !== 'user' && typeof idx === 'number'){
     var acts = document.createElement('div');
     acts.className = 'msg-actions';
@@ -1720,10 +1963,13 @@ function messageNode(role, text, isError, idx, actList, img){
       acts.innerHTML = '<button class="msg-btn retry" data-act="retry" data-i="' + idx + '">Réessayer</button>';
       row.appendChild(acts);
     }else{
-      acts.innerHTML = '<button class="msg-btn icon" data-act="rephrase" data-i="' + idx + '" aria-label="Reformuler ce message" title="Reformuler">' +
+      acts.innerHTML = '<button class="msg-btn icon" data-act="copy" data-i="' + idx + '" aria-label="Copier ce message" title="Copier">' +
+                       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M15 5.5A2.5 2.5 0 0 0 12.5 3h-7A2.5 2.5 0 0 0 3 5.5v7A2.5 2.5 0 0 0 5.5 15"/></svg></button>' +
+                       '<button class="msg-btn icon" data-act="rephrase" data-i="' + idx + '" aria-label="Reformuler ce message" title="Reformuler">' +
                        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11a8.5 8.5 0 1 0-2.7 6.2"/><path d="M20.5 4.5V11H14"/></svg></button>' +
                        '<button class="msg-btn icon" data-act="speak" data-i="' + idx + '" aria-label="Lire ce message à voix haute" title="Lire">' +
-                       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z"/><path d="M15.6 9a4.3 4.3 0 0 1 0 6"/><path d="M18.4 6.4a8 8 0 0 1 0 11.2"/></svg></button>';
+                       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z"/><path d="M15.6 9a4.3 4.3 0 0 1 0 6"/><path d="M18.4 6.4a8 8 0 0 1 0 11.2"/></svg></button>' +
+                       (at ? '<span class="msg-time">' + fmtClock(at) + '</span>' : '');
       row.appendChild(acts);
       if(Array.isArray(actList) && actList.length) row.appendChild(actionCard(actList));
     }
@@ -1773,9 +2019,40 @@ messagesEl.addEventListener('click', function(e){
   if(isNaN(i)) return;
   var act = btn.getAttribute('data-act');
   if(act === 'retry') retryMessage(i);
+  else if(act === 'copy') copyMessage(i);
   else if(act === 'rephrase') rephraseMessage(i, btn);
   else speakMessage(i, btn);
 });
+/* Copie : presse-papiers moderne, sinon ancienne méthode (WebView). */
+function copyText(txt, note){
+  txt = String(txt == null ? '' : txt);
+  if(!txt){ toast('Rien à copier.'); return; }
+  function done(){ toast(note || 'Copié.'); }
+  function fallback(){
+    try{
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.setAttribute('readonly','');
+      ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.left = '0';
+      ta.style.opacity = '0'; ta.style.fontSize = '16px';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, txt.length);
+      var ok = false;
+      try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
+      ta.remove();
+      if(ok) done(); else toast('Copie impossible ici : sélectionnez le texte à la main.');
+    }catch(e){ toast('Copie impossible ici.'); }
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(done, fallback);
+  }else fallback();
+}
+function copyMessage(idx){
+  var chat = currentChat();
+  if(!chat || !chat.messages[idx]) return;
+  copyText(chat.messages[idx].content, 'Message copié.');
+}
 function typingNode(){
   var row = document.createElement('div');
   row.className = 'msg bot';
@@ -1792,6 +2069,15 @@ function scrollToBottom(){
   var main = $('chat');
   main.scrollTop = main.scrollHeight;
 }
+/* Retour en bas : visible seulement quand on a remonté la conversation. */
+var chatMain = $('chat'), jumpBtn = $('jumpBtn');
+function updateJump(){
+  if(!chatMain || !jumpBtn) return;
+  var far = chatMain.scrollHeight - chatMain.scrollTop - chatMain.clientHeight > 260;
+  jumpBtn.classList.toggle('show', !!far);
+}
+if(chatMain) chatMain.addEventListener('scroll', updateJump);
+if(jumpBtn) jumpBtn.addEventListener('click', function(){ scrollToBottom(); setTimeout(updateJump, 260); });
 
 /* ---------- mémoire ---------- */
 function normalize(s){
@@ -1906,6 +2192,11 @@ var APP_INFO = [
   "- Photos : la touche appareil photo joint une image, réduite à 1024 px en JPEG. La photo part une seule fois, avec le message suivant.",
   "- Historique : une barre de recherche filtre les conversations par titre ou par texte. Le bouton ⋯ de chaque conversation permet de la renommer, la partager ou la supprimer.",
   "- Raccourcis : des boutons au-dessus du champ texte remplissent le message (Personnalisation, onglet Réponse).",
+  "- Affichage (Paramètres) : thème sombre, clair ou automatique, et taille du texte (petit, normal, grand). Le choix est gardé sur le téléphone.",
+  "- Chaque réponse a trois petites touches : copier, reformuler et lire à voix haute. L'heure du message s'affiche à côté.",
+  "- Historique : le bouton ⋯ permet aussi d'épingler une conversation (📌, en haut de la liste) et de la télécharger en fichier texte.",
+  "- Le brouillon tapé dans le champ est gardé par conversation : il revient après un redémarrage de l'appli.",
+  "- Une flèche vers le bas apparaît quand on remonte la conversation, pour revenir au dernier message. Une barre orange signale l'absence de connexion.",
   "- Sauvegarde : les Paramètres exportent conversations, mémoire et réglages dans un fichier JSON, puis permettent de le réimporter. La clé API n'est jamais exportée.",
   "- Quand une réponse échoue, la bulle d'erreur propose « Réessayer » et renvoie le même message.",
   "- Interface mobile : la barre de saisie reste au-dessus du clavier tactile, Entrée envoie, Maj+Entrée fait un saut de ligne, l'historique est conservé, Nova a un avatar rond violet.",
@@ -1945,7 +2236,7 @@ async function sendMessage(){
   }
 
   var shot = pendingImage || null;
-  var userMsg = { role:'user', content: text || 'Analyse cette photo.' };
+  var userMsg = { role:'user', content: text || 'Analyse cette photo.', at: Date.now() };
   if(shot) userMsg.img = shot;
   chat.messages.push(userMsg);
   chat.updatedAt = Date.now();
@@ -1954,6 +2245,7 @@ async function sendMessage(){
   pendingImage = null;
   showPhotoChip();
   resizeInput();
+  saveDraft();
   sendBtn.disabled = true;
   stopTts();
   renderChat();
@@ -1983,12 +2275,17 @@ async function sendMessage(){
     var maxOut = liveToo ? 400 : 1200;
     var raw = '';
     var streamed = false;
-    var msg = { role:'assistant', content:'' };
+    var msg = { role:'assistant', content:'', at: Date.now() };
     chat.messages.push(msg);
     renderChat();
     var bubble = messagesEl.querySelector('.msg:last-child .bubble');
     var lastPaint = 0;
     var paint = function(){
+      if(!bubble || !bubble.isConnected){
+        var rows = messagesEl.querySelectorAll('.msg');
+        var lastRow = rows[rows.length - 1];
+        bubble = lastRow ? lastRow.querySelector('.bubble') : null;
+      }
       if(!bubble) return;
       var now = Date.now();
       if(now - lastPaint < 70) return;
@@ -2035,7 +2332,7 @@ async function sendMessage(){
       var at = chat.messages.indexOf(msg);
       if(at >= 0) chat.messages.splice(at, 1);
     }
-    chat.messages.push({ role:'assistant', content:"Erreur : " + (e.message || 'requête échouée'), error:true });
+    chat.messages.push({ role:'assistant', content:"Erreur : " + (e.message || 'requête échouée'), error:true, at: Date.now() });
     return { ok:false, error:(e.message || 'requête échouée') };
   }finally{
     var t = $('typingRow');
@@ -2055,6 +2352,7 @@ function sendNow(){ lastSendTap = Date.now(); getCtx(); sendMessage(); }
 sendBtn.addEventListener('pointerdown', function(e){ e.preventDefault(); sendNow(); });
 sendBtn.addEventListener('click', function(){ if(Date.now() - lastSendTap < 800) return; sendNow(); });
 input.addEventListener('keydown', function(e){
+  if(e.isComposing || e.keyCode === 229) return;
   if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendMessage(); }
 });
 function resizeInput(){
@@ -2071,11 +2369,14 @@ function retryMessage(idx){
   var msgs = chat.messages;
   if(!msgs[idx]) return;
   var i = idx;
-  while(i >= 0 && msgs[i] && msgs[i].role !== 'user'){ msgs.splice(i, 1); i--; }
+  while(i >= 0 && msgs[i] && msgs[i].role !== 'user'){ i--; }
   if(i < 0 || !msgs[i]){ toast('Message introuvable.'); return; }
   var text = msgs[i].content || '';
   var img = msgs[i].img || null;
-  msgs.splice(i, 1);
+  /* on coupe la fin de la conversation : le message et ce qui a suivi */
+  msgs.splice(i, msgs.length - i);
+  chat.sumUpto = Math.min(chat.sumUpto || 0, msgs.length);
+  if(!msgs.length){ chat.summary = ''; chat.sumUpto = 0; }
   saveChats();
   renderChat();
   pendingImage = img;
@@ -2085,7 +2386,7 @@ function retryMessage(idx){
   updateSendState();
   sendMessage();
 }
-input.addEventListener('input', function(){ resizeInput(); updateSendState(); });
+input.addEventListener('input', function(){ resizeInput(); updateSendState(); saveDraft(); });
 
 /* ---------- clavier tactile : la barre de saisie reste au-dessus ---------- */
 /* On ne se fie ni à 100dvh ni à un décalage calculé : la hauteur de l'appli
@@ -3528,6 +3829,7 @@ function openPanel(){
   savedNote.textContent = '';
   updateDirty();
   applySpeakToggle();
+  applyDisplay();
   refreshSttOptions();
   fillVoiceSelect();
   renderLog();
@@ -4026,7 +4328,7 @@ function importAll(file){
       lsSet(K.me, aboutMe);
       currentId = chats.length ? chats[0].id : null;
       saveChats();
-      renderChat(); renderHistory(); renderShortcuts(); renderInfo(); renderMemory();
+      renderChat(); restoreDraft(); renderHistory(); renderShortcuts(); renderInfo(); renderMemory();
       var note = $('backupNote');
       if(note) note.textContent = chats.length + ' conversation(s) restaurée(s). Recollez votre clé API.';
       toast(chats.length + ' conversation(s) restaurée(s).');
@@ -4046,6 +4348,37 @@ if($('importFile')) $('importFile').addEventListener('change', function(){
   this.value = '';
   if(f) importAll(f);
 });
+if($('wipeBtn')) $('wipeBtn').addEventListener('click', function(){
+  if(!chats.length){ toast('Aucune conversation à effacer.'); return; }
+  if(!window.confirm('Supprimer toutes les conversations ?')) return;
+  if(!window.confirm('Confirmer : l’historique sera effacé. Les réglages et la mémoire restent.')) return;
+  chats = [];
+  currentId = null;
+  drafts = {};
+  lsSet('nova:drafts', drafts);
+  saveChats();
+  renderChat();
+  renderHistory();
+  restoreDraft();
+  var note = $('backupNote');
+  if(note) note.textContent = 'Historique effacé.';
+  toast('Historique effacé.');
+});
+
+/* ---------- réseau ---------- */
+var netBar = $('netBar');
+function netState(){
+  if(!netBar) return;
+  if(navigator.onLine === false){
+    netBar.textContent = 'Hors ligne — Nova a besoin d’Internet pour répondre.';
+    netBar.classList.add('show');
+  }else{
+    netBar.classList.remove('show');
+  }
+}
+window.addEventListener('online', function(){ netState(); toast('Connexion revenue.'); });
+window.addEventListener('offline', netState);
+netState();
 
 /* ---------- texte reçu d'une autre appli (?text=…) ---------- */
 function takeSharedText(){
@@ -4054,7 +4387,7 @@ function takeSharedText(){
     var t = q.get('text') || q.get('share') || q.get('t');
     if(!t) return;
     input.value = String(t).slice(0, 4000);
-    resizeInput(); updateSendState();
+    resizeInput(); updateSendState(); saveDraft();
     try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
     setTimeout(function(){ toast('Texte reçu d’une autre appli.'); }, 500);
   }catch(e){}
@@ -4072,6 +4405,9 @@ document.addEventListener('keydown', function(e){
 /* ---------- démarrage ---------- */
 renderChat();
 renderHistory();
+restoreDraft();
+updateJump();
+netState();
 renderShortcuts();
 renderLog();
 showPhotoChip();
