@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.8.5">
+<meta name="app-version" content="1.8.6">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -2842,7 +2842,7 @@ function systemSpeak(text, onEnd){
       if(!fb) fb = v;
       if(/google|natural|neural|premium|enhanced|network/i.test(v.name)){ pick = v; break; }
     }
-    if(pick || fb) u.voice = pick || fb;
+    if(pick || fb){ try{ u.voice = pick || fb; }catch(e1){} }
     if(onEnd){ u.onend = onEnd; u.onerror = onEnd; }
     speechSynthesis.speak(u);
     /* marque le début : sans ça le journal disait « aucun son joué »
@@ -3230,7 +3230,10 @@ function kokInit(){
 }
 function kokRelease(quiet){
   try{ if(kok.worker) kok.worker.terminate(); }catch(e){}
-  kok.worker = null; kok.loading = null; kok.pending = {};
+  var p = kok.pending; kok.pending = {};
+  /* une demande en cours doit se terminer : sinon elle attend pour toujours */
+  for(var id in p){ try{ p[id].reject(new Error('annulé')); }catch(e){} }
+  kok.worker = null; kok.loading = null;
   if(kok.state !== 'error') kok.state = 'idle';
   if(kok.idle){ clearTimeout(kok.idle); kok.idle = null; }
   if(!quiet) kokNote('Mémoire vocale libérée. La voix se recharge au prochain message.', 0);
@@ -3328,6 +3331,22 @@ async function kokoroBlob(text){
   return kokWav(all);
 }
 function ttsEngine(){ return (cfg && cfg.ttsEngine) || 'kokoro'; }
+function anyPhoneVoice(){
+  try{ return ('speechSynthesis' in window) && (speechSynthesis.getVoices() || []).length > 0; }catch(e){ return false; }
+}
+/* Android ne charge la liste des voix qu'après une première demande.
+   Sans ça, la liste reste vide et Nova ne peut pas passer à la voix du téléphone. */
+function warmPhoneVoices(){
+  try{
+    if(!('speechSynthesis' in window)) return;
+    if((speechSynthesis.getVoices() || []).length) return;
+    var u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0; u.lang = 'fr-FR';
+    u.onend = function(){ try{ speechSynthesis.cancel(); }catch(e){} };
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+setTimeout(warmPhoneVoices, 2500);
 /* Une voix française du téléphone, s'il y en a une. */
 function frPhoneVoice(askLater){
   try{
@@ -3350,13 +3369,17 @@ function kokToPhone(why){
   if(kok.noAuto || ttsEngine() === 'phone') return false;
   kok.slowWhy = why;
   var v = frPhoneVoice(true);
-  if(!v) return false;
+  /* Même sans voix française trouvée, on passe à la voix du téléphone :
+     Android lit le français avec son moteur par défaut. Rester sur un
+     moteur à 35 s de calcul, c'est ne rien entendre du tout. */
+  var list = 0;
+  try{ list = (speechSynthesis.getVoices() || []).length; }catch(e){}
   cfg.ttsEngine = 'phone';
   saveCfg();
   var es = $('ttsEngineSel'); if(es) es.value = 'phone';
   try{ kokNote('Voix du téléphone : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
   try{ toast('Voix du téléphone choisie : elle parle tout de suite.'); }catch(e){}
-  try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : bascule sur ' + v.name); }catch(e){}
+  try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix du téléphone' + (v ? ' ' + v.name : ' par défaut') + ', ' + list + ' voix'); }catch(e){}
   kokRelease(true);
   return true;
 }
@@ -3503,12 +3526,14 @@ function voiceNext(){
   function advance(){
     if(done) return;
     done = true;
+    if(fbTimer){ clearTimeout(fbTimer); fbTimer = null; }
     if(!voiceOut.startedAt && !voiceOut.stopped && token === voiceToken){ try{ NLOG.warn('voix', 'aucun son joué pour une phrase'); }catch(e){} }
     if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
     voiceOut.node = null; voiceOut.gain = null; voiceOut.cur = null;
     if(voiceOut.stopped || token !== voiceToken) return;
     voiceNext();
   }
+  var fellBack = false, fbTimer = null;
   function guard(ms){
     if(voiceOut.timer) clearTimeout(voiceOut.timer);
     voiceOut.timer = setTimeout(advance, ms || 12000);
@@ -3524,7 +3549,26 @@ function voiceNext(){
   /* Un téléphone lent peut mettre 30 à 60 s pour une phrase. Couper à 30 s
      jetait le son déjà prêt : c'était la cause des lectures manquées. */
   guard(kok.state === 'ready' ? 120000 : 180000);
+  /* Sur un téléphone lent, la voix locale met une minute. Au-delà de 15 s
+     sans son, Nova lit avec la voix du téléphone : un son simple tout de
+     suite vaut mieux qu'un long silence. */
+  function fallbackNow(){
+    if(done || fellBack || voiceOut.stopped || token !== voiceToken) return;
+    fellBack = true;
+    try{ NLOG.warn('voix', 'voix locale trop lente : voix du téléphone'); }catch(e){}
+    voiceOut.startedAt = 0;
+    kokToPhone('plus de 15 s');
+    systemSpeak(text, advance);
+    guard(Math.min(25000, 1400 + text.length * 110));
+  }
+  /* Le délai suit la longueur de la phrase : 12 s au minimum, 25 s au plus.
+     Une phrase courte sur un téléphone lent bascule vite, une phrase longue
+     sur un bon téléphone garde sa voix locale. */
+  var fbMs = Math.min(25000, Math.max(12000, text.length * 120));
+  if(anyPhoneVoice() || kok.rtf >= 4) fbTimer = setTimeout(fallbackNow, fbMs);
   ttsGet(text).then(function(blob){
+    if(fbTimer){ clearTimeout(fbTimer); fbTimer = null; }
+    if(fellBack) return;   // la voix du téléphone lit déjà cette phrase
     if(voiceOut.stopped || token !== voiceToken) return;
     if(!blob){
       voiceOut.fails = (voiceOut.fails || 0) + 1;
@@ -3597,6 +3641,8 @@ function voiceNext(){
     }
     webAudio(blob);
   }).catch(function(e){
+    if(fbTimer){ clearTimeout(fbTimer); fbTimer = null; }
+    if(fellBack) return;
     if(voiceOut.stopped || token !== voiceToken) return;
     voiceLastError = voiceLastError || (e && e.message) || 'voix indisponible';
     try{ NLOG.warn('voix', 'synthèse ratée : ' + voiceLastError); }catch(e2){}
@@ -3715,6 +3761,7 @@ async function liveStart(){
       audio:{ echoCancellation:true, noiseSuppression:true, autoGainControl:true, channelCount:1 }
     });
   }catch(e){
+    try{ NLOG.warn('direct', 'micro : ' + ((e && (e.name || e.message)) || 'erreur')); }catch(e0){}
     if(micErrorKind(e) === 'denied') showMicHelp(e);
     else toast('Micro indisponible : ' + (e.message || 'erreur') + '.');
     return;
@@ -3735,6 +3782,7 @@ async function liveStart(){
     return;
   }
   live.on = true;
+  try{ NLOG.info('direct', 'mode direct démarré'); }catch(e){}
   live.state = 'listen';
   live.loud = 0;
   live.quietAt = 0;
@@ -3758,15 +3806,20 @@ async function liveTurn(txt){
     voiceSay("Je n'ai pas pu répondre.");
   }
   liveStatus('Nova parle…');
-  await Promise.race([voiceIdle(), new Promise(function(r){ setTimeout(r, 25000); })]);
-  if(!live.on) return;
-  setTimeout(function(){
-    if(!live.on || liveBusySpeaking()) return;
-    live.state = 'listen';
-    live.quietAt = 0;
-    live.loud = 0;
-    liveStatus('Parlez, je vous écoute…');
-  }, 380);
+  /* On attend la fin réelle de la voix. Un seul essai 380 ms après une
+     attente de 25 s laissait le mode direct bloqué quand la voix tardait. */
+  var spokenAt = Date.now();
+  (function waitVoice(){
+    if(!live.on) return;
+    if(liveBusySpeaking() && Date.now() - spokenAt < 120000){ setTimeout(waitVoice, 400); return; }
+    setTimeout(function(){
+      if(!live.on) return;
+      live.state = 'listen';
+      live.quietAt = 0;
+      live.loud = 0;
+      liveStatus('Parlez, je vous écoute…');
+    }, 380);
+  })();
 }
 function liveLevel(){
   if(!live.an) return 0;
@@ -3846,9 +3899,10 @@ async function liveAfterRec(){
       txt = await transcribeBlobRetry(blob, function(n){
         if(live.on) liveStatus('Je réessaie la transcription (' + n + ')…');
       });
-    }catch(e){ txt = ''; }
+    }catch(e){ try{ NLOG.warn('direct', 'transcription ratée : ' + ((e && e.message) || 'erreur')); }catch(e0){} txt = ''; }
   }
   if(!txt){ try{ txt = await recognitionOnce(); }catch(e){ txt = ''; } }
+  try{ NLOG.info('direct', txt ? 'phrase entendue' : 'rien transcrit'); }catch(e){ }
   if(!live.on) return;
   txt = String(txt || '').trim();
   if(!txt || liveIsEcho(txt)){
@@ -4392,8 +4446,10 @@ async function startDictation(){
         }else{
           text = await recognitionOnce();
         }
+        try{ NLOG.info('dictee', (text ? 'texte reçu' : 'rien entendu') + ' en ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s'); }catch(e1){}
         putTranscript(text);
       }catch(e){
+        try{ NLOG.warn('dictee', 'échec : ' + ((e && e.message) || 'erreur')); }catch(e1){}
         dict.busy = false; if(micBtn) micBtn.classList.remove('rec');
         toast(e.message || 'Dictée impossible.');
       }finally{
@@ -4402,6 +4458,7 @@ async function startDictation(){
     };
     mr.start();
   }catch(e){
+    try{ NLOG.warn('dictee', 'micro : ' + ((e && (e.name || e.message)) || 'erreur')); }catch(e0){}
     dict.busy = false; if(micBtn) micBtn.classList.remove('rec'); stopMicStream();
     var kind = micErrorKind(e);
     if(kind === 'denied'){ showMicHelp(e); }
