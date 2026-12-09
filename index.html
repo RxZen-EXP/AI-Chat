@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.8.0">
+<meta name="app-version" content="1.8.1">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -2619,7 +2619,8 @@ async function sendMessage(){
     msg.content = reply;
     saveChats();
     renderChat();
-    if(!streamed && wantVoice()) voiceSay(reply);
+    /* filet de sécurité : si le flux n'a produit aucune phrase, on lit la réponse */
+    if(wantVoice() && !voiceOut.spoke) voiceSay(reply);
     if(agentOn() && parsed.actions.length){
       executeActions(parsed.actions).then(function(res){
         msg.acts = res;
@@ -3297,6 +3298,24 @@ function getCtx(){
   return audioCtx;
 }
 function wantVoice(){ return !!cfg.speak || (typeof live !== 'undefined' && !!live.on); }
+/* Déblocage audio : Chrome et Safari refusent de jouer un son sans un geste.
+   On débloque au premier contact, avant que le modèle ne réponde. */
+var audioUnlocked = false;
+function unlockAudio(){
+  if(audioUnlocked) return;
+  audioUnlocked = true;
+  try{
+    var c = getCtx();
+    if(c){ var b = c.createBuffer(1, 1, 22050); var s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(0); }
+  }catch(e){}
+  try{
+    var a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=');
+    var p = a.play(); if(p && p.catch) p.catch(function(){});
+  }catch(e){}
+}
+['pointerdown','touchend','keydown'].forEach(function(ev){
+  window.addEventListener(ev, unlockAudio, { once:true, passive:true });
+});
 function voiceIdle(){
   return new Promise(function(res){
     if(!voiceOut.busy && !voiceOut.q.length) return res();
@@ -3457,6 +3476,8 @@ function voiceSay(text){
   var clean = cleanSpeakText(text);
   if(!clean) return;
   voiceOut.stopped = false;
+  voiceOut.spoke = true;
+  try{ NLOG.info('voix', 'Lecture : ' + clean.slice(0, 80)); }catch(e){}
   /* Un long texte part phrase par phrase : le son commence plus tôt et
      l'arrêt coupe au milieu sans attendre la fin de la synthèse. */
   var pieces = [clean];
@@ -3473,7 +3494,7 @@ function voiceSay(text){
   if(!voiceOut.busy) voiceNext();
   else if(voiceOut.q[0]) ttsGet(voiceOut.q[0]);
 }
-function voiceStreamStart(){ voiceBuf = ''; voiceOut.mute = false; }
+function voiceStreamStart(){ voiceBuf = ''; voiceOut.mute = false; voiceOut.spoke = false; }
 function voiceFeed(chunk){
   if(!wantVoice() || voiceOut.mute) return;
   voiceBuf += String(chunk || '');
@@ -3498,7 +3519,8 @@ function voiceFeed(chunk){
   }
 }
 function voiceStreamEnd(){
-  if(wantVoice() && !voiceOut.mute && voiceBuf.trim()) voiceSay(voiceBuf);
+  /* même si un bloc de code a coupé la lecture, on lit ce qui reste */
+  if(wantVoice() && voiceBuf.trim()) voiceSay(voiceBuf);
   voiceBuf = '';
 }
 function speakText(text, force, btn){
