@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.1">
+<meta name="app-version" content="1.9.2">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -2835,8 +2835,9 @@ function systemSpeak(text, onEnd){
     try{ NLOG.info('voix', 'voix du téléphone'); }catch(e0){}
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(clean);
-    var fr = /[àâçéèêëîïôùûüÿœ]/i.test(clean);
-    u.lang = fr ? 'fr-FR' : (navigator.language || 'fr-FR');
+    /* Nova parle toujours français : un texte sans accent sortait en anglais
+       quand le téléphone est réglé dans une autre langue. */
+    u.lang = 'fr-FR';
     u.rate = cfg.rate || 1; u.pitch = 1;
     var voices = speechSynthesis.getVoices() || [], pick = null, fb = null;
     for(var i=0;i<voices.length;i++){
@@ -2846,7 +2847,23 @@ function systemSpeak(text, onEnd){
       if(/google|natural|neural|premium|enhanced|network/i.test(v.name)){ pick = v; break; }
     }
     if(pick || fb){ try{ u.voice = pick || fb; }catch(e1){} }
-    if(onEnd){ u.onend = onEnd; u.onerror = onEnd; }
+    if(onEnd){
+      u.onend = onEnd;
+      u.onerror = function(ev){
+        try{
+          var why = (ev && ev.error) || 'erreur';
+          if(/not-allowed|synthesis-failed|audio-busy|audio-hardware|language-unavailable|voice-unavailable|network|invalid/i.test(why)){
+            phoneVoiceFail = why;
+            try{ NLOG.warn('voix', 'voix du téléphone en échec (' + why + ')'); }catch(e){}
+            if(ttsEngine() === 'phone' && !cfg.ttsManual && cloudTtsReady()){
+              cfg.ttsEngine = 'online'; saveCfg();
+              if($('ttsEngineSel')) $('ttsEngineSel').value = 'online';
+            }
+          }
+        }catch(e){}
+        onEnd();
+      };
+    }
     speechSynthesis.speak(u);
     /* marque le début : sans ça le journal disait « aucun son joué »
        à chaque phrase lue par la voix du téléphone */
@@ -3471,19 +3488,35 @@ function autoPickEngine(){
   return false;
 }
 setTimeout(autoPickEngine, 4000);
+/* Le téléphone sait parler dès que le navigateur donne la voix du système.
+   Sur Android, la liste des voix revient souvent vide alors que la voix
+   marche : une liste vide ne veut donc pas dire « pas de voix ». */
+var phoneVoiceFail = '';
 function anyPhoneVoice(){
-  try{ return ('speechSynthesis' in window) && (speechSynthesis.getVoices() || []).length > 0; }catch(e){ return false; }
+  try{ return ('speechSynthesis' in window) && !phoneVoiceFail; }catch(e){ return false; }
 }
+function phoneVoiceCount(){ try{ return (speechSynthesis.getVoices() || []).length; }catch(e){ return 0; } }
 /* Android ne charge la liste des voix qu'après une première demande.
    Sans ça, la liste reste vide et Nova ne peut pas passer à la voix du téléphone. */
 function warmPhoneVoices(){
   try{
-    if(!('speechSynthesis' in window)) return;
-    if((speechSynthesis.getVoices() || []).length) return;
-    var u = new SpeechSynthesisUtterance(' ');
-    u.volume = 0; u.lang = 'fr-FR';
-    u.onend = function(){ try{ speechSynthesis.cancel(); }catch(e){} };
-    speechSynthesis.speak(u);
+    if(!('speechSynthesis' in window) || phoneVoiceFail) return;
+    if(phoneVoiceCount()) return;
+    var tries = 0;
+    function once(){
+      tries++;
+      /* la voix qui parle ne doit pas recevoir un essai muet par-dessus */
+      try{ if(voiceOut.busy || voiceOut.q.length) return; }catch(e){}
+      try{
+        var u = new SpeechSynthesisUtterance('Voix prête.');
+        u.volume = 0; u.lang = 'fr-FR'; u.rate = 2;
+        u.onend = function(){ try{ speechSynthesis.cancel(); }catch(e){} };
+        speechSynthesis.speak(u);
+        try{ speechSynthesis.resume(); }catch(e){}
+      }catch(e){}
+      if(tries < 4 && !phoneVoiceCount()) setTimeout(once, 1500);
+    }
+    once();
   }catch(e){}
 }
 setTimeout(warmPhoneVoices, 2500);
@@ -3509,16 +3542,17 @@ function kokToPhone(why){
   if(cfg.ttsManual) return false;
   kok.slowWhy = why;
   var v = frPhoneVoice(true);
-  var list = 0;
-  try{ list = (speechSynthesis.getVoices() || []).length; }catch(e){}
+  var list = phoneVoiceCount();
+  var has = false;
+  try{ has = ('speechSynthesis' in window) && !phoneVoiceFail; }catch(e){}
   var es = $('ttsEngineSel');
-  if(list > 0 && ttsEngine() !== 'phone'){
+  if(has && ttsEngine() !== 'phone'){
     cfg.ttsEngine = 'phone';
     saveCfg();
     if(es) es.value = 'phone';
     try{ kokNote('Voix du téléphone : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
     try{ toast('Voix du téléphone choisie : elle parle tout de suite.'); }catch(e){}
-    try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix du téléphone' + (v ? ' ' + v.name : '') + ', ' + list + ' voix'); }catch(e){}
+    try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix du téléphone' + (v ? ' ' + v.name : '') + ', ' + (list ? list + ' voix' : 'liste masquée par le navigateur')); }catch(e){}
     kokRelease(true);
     return true;
   }
@@ -3545,7 +3579,16 @@ async function fetchTtsBlob(text){
       voiceLastError = (e && e.message) || 'voix en ligne indisponible';
       try{ NLOG.warn('voix', 'voix en ligne ratée : ' + voiceLastError); }catch(e2){}
       /* quota refusé : inutile de redemander la même chose à chaque phrase */
-      if(/\b429\b|quota|resource_exhausted|exceeded|too many requests/i.test(voiceLastError)) cloudQuotaOut(voiceLastError.slice(0, 60));
+      if(/\b429\b|quota|resource_exhausted|exceeded|too many requests/i.test(voiceLastError)){
+        cloudQuotaOut(voiceLastError.slice(0, 60));
+        /* la voix du téléphone est gratuite : on la prend tout de suite */
+        if(!cfg.ttsManual && anyPhoneVoice()){
+          cfg.ttsEngine = 'phone'; saveCfg();
+          if($('ttsEngineSel')) $('ttsEngineSel').value = 'phone';
+          try{ NLOG.warn('voix', 'quota voix en ligne : Nova passe à la voix du téléphone'); }catch(e3){}
+          return null;
+        }
+      }
       /* secours : le modèle local, lent mais présent */
       return kokoroBlob(text);
     }
@@ -3755,7 +3798,7 @@ function voiceNext(){
       voiceOut.fails = (voiceOut.fails || 0) + 1;
       if(voiceOut.fails >= 1 && !voiceOut.told){
         voiceOut.told = true;
-        toast('Voix Kokoro indisponible : Nova lit avec la voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
+        toast('Voix choisie indisponible : Nova lit avec la voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
       }
       systemSpeak(text, advance);
       guard(Math.min(25000, 1400 + text.length * 110));
@@ -5455,6 +5498,8 @@ if(ttsEngineSel) ttsEngineSel.addEventListener('change', function(){
   /* choix fait à la main : Nova ne rebascule plus toute seule */
   kok.noAuto = true;
   cfg.ttsManual = true;
+  phoneVoiceFail = '';
+  if(cfg.ttsEngine === 'phone') warmPhoneVoices();
   saveCfg();
   voiceCache = {};
   voiceStop();
