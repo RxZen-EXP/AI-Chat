@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.3.2">
+<meta name="app-version" content="1.4.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -381,6 +381,87 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
   .tab{font-size:12px;padding:8px 4px}
   .key-row .btn{flex:1 1 100%}
 }
+
+/* ---------- nouveautés 1.4 : recherche, raccourcis, photos, journal ---------- */
+.hsearch{margin:0 0 10px}
+.hsearch input{
+  width:100%;padding:9px 12px;border-radius:11px;font-size:13px;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--text);outline:none;
+}
+.hsearch input:focus{border-color:rgba(168,85,247,.45)}
+.hrow{display:flex;align-items:center;gap:4px}
+.hrow .hitem{flex:1 1 auto;min-width:0}
+.hrow .hmenu{
+  flex:0 0 auto;width:28px;height:28px;border-radius:9px;color:#9a92b8;
+  border:1px solid transparent;display:grid;place-items:center;font-size:15px;line-height:1;
+}
+.hrow .hmenu:hover{color:#fff;background:rgba(168,85,247,.14);border-color:rgba(168,85,247,.28)}
+.hacts{display:none;flex-wrap:wrap;gap:6px;padding:2px 2px 8px 4px}
+.hacts.open{display:flex}
+.hacts button{
+  font-size:11.5px;padding:5px 9px;border-radius:8px;color:#cfc7e8;
+  background:rgba(255,255,255,.05);border:1px solid var(--line-soft);
+}
+.hacts button:hover{background:rgba(168,85,247,.14);color:#fff}
+.hacts button.danger:hover{background:rgba(248,113,113,.16);color:#fca5a5}
+.sc-bar{
+  max-width:790px;margin:0 auto 8px;display:flex;gap:7px;overflow-x:auto;padding:1px 2px;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;
+}
+.sc-bar::-webkit-scrollbar{display:none}
+.sc-bar[hidden]{display:none}
+.sc-chip{
+  flex:0 0 auto;font-size:12.5px;padding:7px 11px;border-radius:999px;white-space:nowrap;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);color:#d6cfee;
+}
+.sc-chip:hover{background:rgba(168,85,247,.16);border-color:rgba(168,85,247,.35);color:#fff}
+.photo-chip{
+  max-width:790px;margin:0 auto 8px;display:flex;align-items:center;gap:10px;
+  padding:7px 10px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid var(--line);
+}
+.photo-chip[hidden]{display:none}
+.photo-chip img{width:40px;height:40px;border-radius:8px;object-fit:cover;display:block}
+.photo-chip span{flex:1;font-size:12.5px;color:var(--muted)}
+.photo-chip button{width:26px;height:26px;border-radius:8px;color:#9a92b8;display:grid;place-items:center}
+.photo-chip button:hover{color:#ffb4c0;background:rgba(255,90,120,.12)}
+#photoBtn{
+  width:38px;height:38px;flex:0 0 auto;border-radius:12px;display:grid;place-items:center;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);color:#cfc7e8;transition:.16s;
+}
+#photoBtn:hover{background:rgba(168,85,247,.16);color:#fff}
+.bubble img.shot{display:block;max-width:100%;max-height:320px;border-radius:10px;margin:0 0 7px}
+.starters{display:grid;grid-template-columns:1fr 1fr;gap:9px;max-width:430px;margin:22px auto 0;padding:0 4px}
+.starter{
+  text-align:left;font-size:12.5px;line-height:1.4;padding:11px 12px;border-radius:13px;
+  background:rgba(255,255,255,.04);border:1px solid var(--line);color:#d6cfee;
+}
+.starter:hover{background:rgba(168,85,247,.14);border-color:rgba(168,85,247,.36);color:#fff}
+.starter b{display:block;font-size:13px;color:#fff;margin-bottom:2px}
+.starters[hidden]{display:none}
+.log{display:flex;flex-direction:column;gap:6px;margin-top:12px;max-height:210px;overflow:auto}
+.log-row{
+  display:flex;gap:8px;align-items:baseline;font-size:11.5px;line-height:1.4;
+  padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.03);border:1px solid var(--line-soft);
+}
+.log-row .t{color:#7d7699;flex:0 0 auto;font-variant-numeric:tabular-nums}
+.log-row .h{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cfc7e8}
+.log-row .s{flex:0 0 auto;font-weight:600}
+.log-row .s.ok{color:#6ee7b7}
+.log-row .s.bad{color:#fca5a5}
+.msg-btn.retry{
+  width:auto;height:30px;padding:0 11px;border-radius:9px;font-size:12px;
+  color:#ffd9df;background:rgba(255,90,120,.12);border:1px solid rgba(255,90,120,.3);
+}
+.msg-btn.retry:hover{background:rgba(255,90,120,.2)}
+#scInput{
+  width:100%;padding:10px 12px;border-radius:11px;font-size:13.5px;line-height:1.5;
+  background:rgba(255,255,255,.04);border:1px solid var(--line);color:var(--text);
+  outline:none;resize:vertical;font-family:inherit;
+}
+#scInput:focus{border-color:rgba(168,85,247,.45)}
+@media (max-width:520px){
+  .starters{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
@@ -413,6 +494,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 
   <div class="divider"></div>
   <div class="hlabel">Historique</div>
+  <div class="hsearch"><input id="hSearch" type="search" placeholder="Rechercher…" autocomplete="off" spellcheck="false" aria-label="Rechercher une conversation"></div>
   <div id="history"></div>
   <div class="divider"></div>
 
@@ -427,14 +509,29 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
     <div class="orb" aria-hidden="true"></div>
     <h1>Nova</h1>
     <p>Votre assistante IA. Écrivez un message pour commencer.</p>
+    <div class="starters" id="starters">
+      <button class="starter" type="button" data-p="Résume ce texte en cinq points : "><b>Résumer</b>Un texte, en cinq points</button>
+      <button class="starter" type="button" data-p="Corrige mes fautes et explique-les : "><b>Corriger</b>Mes fautes de français</button>
+      <button class="starter" type="button" data-p="Explique-moi simplement : "><b>Expliquer</b>Un sujet compliqué</button>
+      <button class="starter" type="button" data-act="photo"><b>Photo</b>Analyser une image</button>
+    </div>
   </div>
   <div class="wrap" id="messages"></div>
 </main>
 
 <footer>
   <div class="live-bar" id="liveBar" hidden><i></i><span id="liveText">En écoute…</span></div>
+  <div class="photo-chip" id="photoChip" hidden>
+    <img id="photoThumb" alt="Photo jointe">
+    <span>Photo prête à envoyer</span>
+    <button id="photoClear" type="button" aria-label="Retirer la photo">×</button>
+  </div>
+  <div class="sc-bar" id="shortcutBar" hidden></div>
   <div class="field">
     <textarea id="input" rows="1" placeholder="Message à Nova…" spellcheck="false"></textarea>
+    <button id="photoBtn" type="button" aria-label="Joindre une photo" title="Photo">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.7l1.2-1.6h5.2L14.8 6h3.7A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5z"/><circle cx="12" cy="12.5" r="3.4"/></svg>
+    </button>
     <button id="liveBtn" aria-label="Discussion en direct" title="Discussion en direct" aria-pressed="false">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 10.5v3M8 7v10M12 4.5v15M16 8v8M20 10.5v3"/></svg>
     </button>
@@ -445,7 +542,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
     </button>
   </div>
-  <p class="hint">Entrée pour envoyer · Maj+Entrée pour un saut de ligne · touche ondes = discussion en direct</p>
+  <p class="hint">Entrée pour envoyer · Maj+Entrée pour un saut de ligne · ondes = discussion en direct · appareil photo = joindre une image</p>
 </footer>
 
 <!-- ===================== Paramètres ===================== -->
@@ -511,6 +608,11 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         <p class="sec-desc" style="margin-top:8px">Google AI utilise maintenant son moteur de transcription dédié (gemini-3.5-transcribe). Groq (Whisper turbo) reste le plus rapide. OpenAI est le plus précis.</p>
         <button class="btn sm" id="ttsTest" style="margin-top:12px">Tester la voix</button>
         <p class="status" id="ttsTestNote"></p>
+        <label class="lbl" for="voiceSelect" style="display:block;margin-top:16px">Voix neuronale</label>
+        <div class="select"><select id="voiceSelect" aria-label="Voix de Nova"></select></div>
+        <label class="lbl" for="rateSelect" style="display:block;margin-top:12px">Débit de la voix du téléphone</label>
+        <div class="select"><select id="rateSelect" aria-label="Débit de la voix"></select></div>
+        <p class="status" id="voiceNote"></p>
       </section>
 
       <section class="card">
@@ -523,6 +625,30 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
         <p class="status" id="agentNote"></p>
         <p class="sec-desc" style="margin-top:10px">Une action qui envoie quelque chose (SMS, WhatsApp) ouvre l'appli avec le message déjà écrit : vous appuyez sur Envoyer. Une appli ne peut pas envoyer à votre place sans le pont natif.</p>
         <p class="sec-desc" style="margin-top:10px">La touche <b>ondes</b> près du champ texte lance une discussion en direct : vous parlez, Nova répond à voix haute, puis elle réécoute. Touchez-la encore pour arrêter.</p>
+      </section>
+
+      <section class="card">
+        <h2>Surveillance des mises à jour</h2>
+        <p class="sec-desc">Toutes les 5 secondes, l'appli compare sa version avec le fichier publié sur GitHub. Une nouvelle version affiche le bandeau en haut de l'écran, même pendant une conversation. En arrière-plan, la surveillance se met en pause.</p>
+        <p class="status" id="updNote">—</p>
+      </section>
+
+      <section class="card">
+        <h2>Journal</h2>
+        <p class="sec-desc">Les 20 derniers appels aux fournisseurs. Utile quand une réponse ou une voix échoue.</p>
+        <div class="log" id="reqLog"></div>
+        <button class="btn sm" id="logClear" style="margin-top:12px">Vider le journal</button>
+      </section>
+
+      <section class="card">
+        <h2>Sauvegarde</h2>
+        <p class="sec-desc">Exportez vos conversations, votre mémoire et vos réglages dans un fichier JSON. La clé API n'est jamais incluse : après un import, recollez-la une fois.</p>
+        <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap">
+          <button class="btn sm" id="exportBtn">Exporter</button>
+          <button class="btn sm" id="importBtn">Importer</button>
+        </div>
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+        <p class="status" id="backupNote"></p>
       </section>
 
     </div>
@@ -561,6 +687,22 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
           <h2>Façon de répondre</h2>
           <p class="sec-desc">Dites à Nova comment vous parler : ton, longueur, langue, format…</p>
           <textarea id="styleInput" rows="5" placeholder="Ex. Réponds en français, de façon directe et chaleureuse. Va droit au but, sans listes inutiles." spellcheck="false"></textarea>
+        </section>
+
+        <section class="card">
+          <h2>Raccourcis</h2>
+          <p class="sec-desc">Ces boutons s'affichent au-dessus du champ texte. Un appui remplit le message.</p>
+          <div class="list" id="scList"></div>
+          <div class="row-actions">
+            <button class="btn sm" id="scNewBtn">Ajouter un raccourci</button>
+          </div>
+          <div id="scEditor" style="display:none;margin-top:12px">
+            <textarea id="scInput" rows="2" placeholder="Ex. Résume ce texte en cinq points :" spellcheck="false"></textarea>
+            <div class="row-actions">
+              <button class="btn sm" id="scCancel">Annuler</button>
+              <button class="btn primary sm" id="scAdd">Ajouter</button>
+            </div>
+          </div>
         </section>
       </div>
 
@@ -607,6 +749,7 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 <div id="toast" role="status"></div>
 
 <input type="file" id="micFile" accept="audio/*" hidden>
+<input type="file" id="photoFile" accept="image/*" hidden>
 
 <div id="micHelp" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Accès au microphone">
   <div class="mic-card">
@@ -703,18 +846,107 @@ async function fetchRemoteHtml(){
   if(!r2.ok) throw new Error('HTTP ' + r2.status);
   return await r2.text();
 }
-function showUpdate(version, html){
-  pendingUpdate = { version:version, html:html };
-  document.getElementById('updateText').textContent = 'Mise à jour v' + version + ' disponible';
+function showUpdate(version, html, same){
+  var key = version + '|' + hashStr(html);
+  if(key === upd.seen || key === upd.dismiss) return;   // même version : jamais deux fois
+  upd.seen = key;
+  pendingUpdate = { version:version, html:html, same:!!same };
+  var el = document.getElementById('updateText');
+  if(el) el.textContent = same ? 'Nouvelle version du fichier disponible' : ('Mise à jour v' + version + ' disponible');
   banner.classList.add('show');
+  renderUpdNote();
 }
 async function checkForUpdate(){
   try{
     var html = await fetchRemoteHtml();
     var v = metaVersion(html);
-    if(v && verGt(v, VERSION)) showUpdate(v, html);
+    if(!v) return;
+    var same = !verGt(v, VERSION) && hashStr(html) !== localHtmlHash();
+    if(verGt(v, VERSION) || same) showUpdate(v, html, same);
   }catch(e){}
 }
+
+/* ---------- mise à jour : surveillance continue (toutes les 5 s) ----------
+   Le fichier publié est relu en boucle. Une réponse 304 (rien n'a bougé) coûte
+   quelques octets au lieu de 210 Ko : on envoie l'ETag de la dernière lecture.
+   Rien n'est affiché deux fois, et tout s'arrête quand l'appli est en fond. */
+var RAW_URL = 'https://raw.githubusercontent.com/'+OWNER+'/'+REPO+'/'+BRANCH+'/'+FILE;
+var upd = { timer:null, busy:false, fails:0, polls:0, lastAt:0, etag:'', seen:'', dismiss:'', localHash:'', remoteHash:'' };
+function hashStr(s){
+  s = String(s || '');
+  var h = 2166136261, i;
+  for(i = 0; i < s.length; i++){
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h.toString(16) + ':' + s.length;
+}
+function localHtmlHash(){
+  if(!upd.localHash){
+    try{ upd.localHash = hashStr(document.documentElement.outerHTML); }catch(e){ upd.localHash = '0:0'; }
+  }
+  return upd.localHash;
+}
+function renderUpdNote(){
+  var el = document.getElementById('updNote');
+  if(!el) return;
+  var txt = upd.lastAt ? ('Dernière vérification : ' + new Date(upd.lastAt).toLocaleTimeString('fr-FR')) : 'En attente de la première vérification…';
+  txt += ' · ' + upd.polls + ' vérification' + (upd.polls > 1 ? 's' : '');
+  if(upd.fails) txt += ' · ' + upd.fails + ' erreur' + (upd.fails > 1 ? 's' : '') + ' réseau, nouvelle tentative automatique';
+  if(pendingUpdate) txt += ' · mise à jour proposée';
+  if(document.hidden) txt += ' · en pause (appli en arrière-plan)';
+  el.textContent = txt;
+}
+async function pollRemote(){
+  if(document.hidden || upd.busy || pendingUpdate) return;
+  upd.busy = true;
+  var ok = false;
+  try{
+    /* cache:'no-cache' force une revalidation : le navigateur renvoie son ETag
+       et le serveur répond 304 (quelques octets) si le fichier n'a pas bougé.
+       Si la revalidation échoue, on retente sur une URL horodatée. */
+    var r = await fetch(RAW_URL, { cache:'no-cache', headers:{ 'Accept':'text/plain' } });
+    if(!r.ok){
+      r = await fetch(RAW_URL + '?t=' + Date.now(), { cache:'no-store', headers:{ 'Accept':'text/plain' } });
+    }
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    var html = await r.text();
+    if(!html || html.indexOf('<html') === -1) throw new Error('réponse inattendue');
+    ok = true;
+    var remote = hashStr(html);
+    var v = metaVersion(html) || VERSION;
+    var newer = verGt(v, VERSION);
+    var same = !newer && remote !== localHtmlHash();
+    upd.remoteHash = remote;
+    if(!newer && !same) return;
+    var key = v + '|' + remote;
+    if(key === upd.seen || key === upd.dismiss) return;
+    showUpdate(v, html, same);   // showUpdate pose lui-même la clé « déjà vue »
+  }catch(e){
+    upd.fails++;
+    upd.lastErr = (e && e.message) || 'réseau';
+  }finally{
+    if(ok) upd.fails = 0;
+    upd.busy = false;
+    upd.polls++;
+    upd.lastAt = Date.now();
+    renderUpdNote();
+  }
+}
+function startUpdateWatch(){
+  if(upd.timer) clearInterval(upd.timer);
+  upd.timer = setInterval(function(){
+    if(document.hidden) return;
+    if(upd.fails >= 3 && upd.polls % 2) return;
+    pollRemote();
+  }, 5000);
+}
+document.addEventListener('visibilitychange', function(){
+  if(document.hidden){ renderUpdNote(); return; }
+  renderUpdNote();
+  pollRemote();
+  startUpdateWatch();
+});
 /* Redémarre l'application sur le nouveau code, sans recharger le fichier disque.
    Un rechargement ramènerait l'ancienne version et la mise à jour se reproposerait
    en boucle : on remplace donc le document en place, immédiatement. */
@@ -763,6 +995,9 @@ async function rebootWithHtml(html, version, onFail){
 function applyUpdate(version, html){
   banner.classList.remove('show');
   pendingUpdate = null;
+  upd.localHash = hashStr(html);
+  upd.etag = '';
+  upd.dismiss = '';
   var persisted = false;
   try{
     localStorage.setItem(K.self, JSON.stringify({ version:version, html:html }));
@@ -783,7 +1018,7 @@ document.getElementById('installBtn').addEventListener('click', async function()
     if(!up || !up.html){
       var html = await fetchRemoteHtml();
       var v = metaVersion(html) || VERSION;
-      if(!verGt(v, VERSION)){
+      if(!verGt(v, VERSION) && upd.remoteHash === hashStr(html)){
         toast('Vous êtes déjà à jour.');
         banner.classList.remove('show');
         btn.disabled = false;
@@ -807,7 +1042,10 @@ document.getElementById('installBtn').addEventListener('click', async function()
   }
 });
 document.getElementById('laterBtn').addEventListener('click', function(){
+  if(upd.seen) upd.dismiss = upd.seen;   // on ne repropose pas la même version en boucle
   banner.classList.remove('show');
+  pendingUpdate = null;
+  renderUpdNote();
 });
 
 /* ---------- services ---------- */
@@ -875,6 +1113,13 @@ function authHeaders(svc, key){
   }
   return h;
 }
+function logReq(url, status, note){
+  var host = '';
+  try{ host = new URL(url).host; }catch(e){ host = String(url || '').slice(0, 48); }
+  reqLog.unshift({ t: Date.now(), host: host, status: status || 0, note: note || '' });
+  if(reqLog.length > 20) reqLog.length = 20;
+  try{ renderLog(); }catch(e){}
+}
 async function req(url, opts, ms){
   var ctrl = new AbortController();
   var timedOut = false;
@@ -884,8 +1129,10 @@ async function req(url, opts, ms){
     var text = await r.text();
     var json = null;
     try{ json = JSON.parse(text); }catch(e){}
+    logReq(url, r.status, r.ok ? '' : 'refus');
     return { ok:r.ok, status:r.status, text:text, json:json };
   }catch(e){
+    logReq(url, 0, timedOut ? 'délai dépassé' : ((e && e.name) || 'réseau'));
     // certains navigateurs transforment une requête interrompue en TypeError :
     // on distingue explicitement le délai dépassé d'un vrai blocage réseau/CORS
     if(timedOut){
@@ -1088,18 +1335,44 @@ async function chatRequest(url, headers, body, onRetry){
     await sleep(attempt === 1 ? 0 : Math.min(300 * attempt, 2000));
   }
 }
+/* Une photo voyagera en base64 dans le message : chaque fournisseur a sa forme. */
+function imgBits(url){
+  var m = String(url || '').match(/^data:([^;,]+);base64,([\s\S]+)$/);
+  return m ? { mime:m[1], b64:m[2] } : null;
+}
+function contentFor(kind, m){
+  var b = m.img ? imgBits(m.img) : null;
+  if(!b) return m.content || '';
+  if(kind === 'anthropic'){
+    return [ { type:'image', source:{ type:'base64', media_type:b.mime, data:b.b64 } }, { type:'text', text:m.content || '' } ];
+  }
+  return [ { type:'text', text:m.content || '' }, { type:'image_url', image_url:{ url:m.img } } ];
+}
+function partsFor(m){
+  var b = m.img ? imgBits(m.img) : null;
+  var parts = [];
+  if(b) parts.push({ inline_data:{ mime_type:b.mime, data:b.b64 } });
+  parts.push({ text: m.content || '' });
+  return parts;
+}
+function openHistory(history){
+  return history.map(function(m){
+    if(!m.img) return { role:m.role, content:m.content };
+    return { role:m.role, content: contentFor('openai', m) };
+  });
+}
 async function chatCall(svc, key, model, history, system, maxTokens, onRetry){
   var headers = authHeaders(svc, key);
   var url, body, max = maxTokens || 1200;
   if(svc.kind === 'anthropic'){
     url = svc.base + '/messages';
     body = { model:model, max_tokens:max, system:system,
-      messages:history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content:m.content }; }) };
+      messages:history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content: contentFor('anthropic', m) }; }) };
   }else if(svc.kind === 'google'){
     url = geminiUrl(svc, model, key);
     body = {
       systemInstruction: system ? { parts:[{ text:system }] } : undefined,
-      contents: history.map(function(m){ return { role: m.role === 'assistant' ? 'model' : 'user', parts:[{ text:m.content }] }; }),
+      contents: history.map(function(m){ return { role: m.role === 'assistant' ? 'model' : 'user', parts: partsFor(m) }; }),
       generationConfig:{ maxOutputTokens:max }
     };
   }else if(svc.kind === 'cohere'){
@@ -1108,7 +1381,7 @@ async function chatCall(svc, key, model, history, system, maxTokens, onRetry){
     body = { model:model, messages:cm, max_tokens:max };
   }else{
     url = svc.base + '/chat/completions';
-    body = { model:model, temperature:0.7, messages:[{ role:'system', content:system }].concat(history) };
+    body = { model:model, temperature:0.7, messages:[{ role:'system', content:system }].concat(openHistory(history)) };
   }
   var r = await chatRequest(url, headers, body, onRetry);
   if(!r.ok && (r.status === 400 || r.status === 422) && body.max_tokens && svc.kind !== 'anthropic' && svc.kind !== 'cohere'){
@@ -1148,25 +1421,26 @@ async function chatStream(svc, key, model, history, system, maxTokens, onDelta){
     url = svc.base + '/models/' + encodeURIComponent(model) + ':streamGenerateContent?alt=sse&key=' + encodeURIComponent(cleanKey(key));
     body = {
       systemInstruction: system ? { parts:[{ text:system }] } : undefined,
-      contents: history.map(function(m){ return { role: m.role === 'assistant' ? 'model' : 'user', parts:[{ text:m.content }] }; }),
+      contents: history.map(function(m){ return { role: m.role === 'assistant' ? 'model' : 'user', parts: partsFor(m) }; }),
       generationConfig:{ maxOutputTokens:max }
     };
   }else if(svc.kind === 'anthropic'){
     url = svc.base + '/messages';
     body = { model:model, max_tokens:max, system:system, stream:true,
-      messages: history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content:m.content }; }) };
+      messages: history.map(function(m){ return { role:m.role === 'assistant' ? 'assistant' : 'user', content: contentFor('anthropic', m) }; }) };
   }else if(svc.kind === 'cohere'){
     return await chatCall(svc, key, model, history, system, max, null);
   }else{
     url = svc.base + '/chat/completions';
     body = { model:model, temperature:0.7, stream:true,
-      messages:[{ role:'system', content:system }].concat(history) };
+      messages:[{ role:'system', content:system }].concat(openHistory(history)) };
   }
   var ctrl = new AbortController();
   var timer = setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, 120000);
   var full = '';
   try{
     var r = await fetch(url, { method:'POST', headers:headers, body:JSON.stringify(body), signal:ctrl.signal });
+    logReq(url, r.status, r.ok ? '' : 'refus');
     if(!r.ok || !r.body) throw new Error('flux indisponible (' + r.status + ')');
     var reader = r.body.getReader(), dec = new TextDecoder(), rest = '';
     for(;;){
@@ -1194,20 +1468,29 @@ async function chatStream(svc, key, model, history, system, maxTokens, onDelta){
         if(piece){ full += piece; if(onDelta) onDelta(piece); }
       }
     }
+  }catch(e){
+    logReq(url, 0, (e && e.name) || 'réseau');
+    throw e;
   }finally{ clearTimeout(timer); }
   if(!full.trim()) throw new Error('réponse vide');
   return full;
 }
 
 /* ---------- état ---------- */
-var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false, agent:true };
+var DEFAULT_SHORTCUTS = ['Résume ce texte', 'Corrige mes fautes', 'Explique simplement', 'Donne-moi des idées'];
+var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false, agent:true,
+                   voice:'Kore', rate:1, shortcuts:[] };
 var cfg = lsGet(K.cfg, null) || JSON.parse(JSON.stringify(defaultCfg));
 if(!cfg.savedKeys) cfg.savedKeys = {};
 if(!cfg.models) cfg.models = {};
+if(!Array.isArray(cfg.shortcuts)) cfg.shortcuts = DEFAULT_SHORTCUTS.slice();
+if(!cfg.voice) cfg.voice = 'Kore';
+if(!cfg.rate) cfg.rate = 1;
 var chats = lsGet(K.chats, []) || [];
 var currentId = lsGet(K.cur, null);
 var memory = lsGet(K.mem, []) || [];
 var aboutMe = lsGet(K.me, []) || [];
+var reqLog = [];
 function saveCfg(){ lsSet(K.cfg, cfg); }
 function saveChats(){ lsSet(K.chats, chats); lsSet(K.cur, currentId); }
 function currentChat(){
@@ -1234,6 +1517,9 @@ var styleInput = $('styleInput'), styleSave = $('styleSave'), styleNote = $('sty
 var infoList = $('infoList'), infoEditor = $('infoEditor'), infoInput = $('infoInput');
 var memoryList = $('memoryList');
 var toastEl = $('toast'), toastTimer = null;
+var hSearch = $('hSearch'), shortcutBar = $('shortcutBar');
+var photoFile = $('photoFile'), photoChip = $('photoChip'), photoThumb = $('photoThumb');
+var pendingImage = null;
 
 function toast(msg){
   toastEl.textContent = msg;
@@ -1267,33 +1553,99 @@ $('newChatBtn').addEventListener('click', function(){
 $('settingsBtn').addEventListener('click', function(){ closeDrawer(); openPanel(); });
 $('customBtn').addEventListener('click', function(){ closeDrawer(); openCustom('style'); });
 
-/* ---------- historique ---------- */
+/* ---------- historique : recherche, renommage, partage, suppression ---------- */
+var hOpen = null;
+function historyMatch(c, q){
+  if(!q) return true;
+  if(String(c.title || '').toLowerCase().indexOf(q) >= 0) return true;
+  return (c.messages || []).some(function(m){
+    return String(m.content || '').toLowerCase().indexOf(q) >= 0;
+  });
+}
 function renderHistory(){
-  var list = chats.filter(function(c){ return c.messages && c.messages.length; })
+  var raw = hSearch ? String(hSearch.value || '').trim() : '';
+  var q = raw.toLowerCase();
+  var list = chats.filter(function(c){ return c.messages && c.messages.length && historyMatch(c, q); })
                   .sort(function(a,b){ return (b.updatedAt||0) - (a.updatedAt||0); });
   historyEl.innerHTML = '';
   if(!list.length){
     var p = document.createElement('div');
     p.className = 'hint-empty';
-    p.textContent = 'Vos conversations apparaîtront ici.';
+    p.textContent = q ? ('Aucune conversation ne contient « ' + raw + ' ».') : 'Vos conversations apparaîtront ici.';
     historyEl.appendChild(p);
     return;
   }
   list.forEach(function(c){
+    var row = document.createElement('div');
+    row.className = 'hrow';
     var b = document.createElement('button');
     b.className = 'hitem' + (c.id === currentId ? ' active' : '');
     b.textContent = c.title || 'Conversation';
     b.title = c.title || '';
     b.addEventListener('click', function(){
       currentId = c.id;
+      hOpen = null;
       saveChats();
       closeDrawer();
       renderChat();
       renderHistory();
     });
-    historyEl.appendChild(b);
+    var mb = document.createElement('button');
+    mb.className = 'hmenu';
+    mb.type = 'button';
+    mb.setAttribute('aria-label', 'Options de la conversation');
+    mb.textContent = '⋯';
+    mb.addEventListener('click', function(e){
+      e.stopPropagation();
+      hOpen = (hOpen === c.id ? null : c.id);
+      renderHistory();
+    });
+    var acts = document.createElement('div');
+    acts.className = 'hacts' + (hOpen === c.id ? ' open' : '');
+
+    var rn = document.createElement('button');
+    rn.type = 'button';
+    rn.textContent = 'Renommer';
+    rn.addEventListener('click', function(){
+      var name = window.prompt('Nouveau nom de la conversation', c.title || '');
+      if(name === null) return;
+      name = String(name).trim().replace(/\s+/g, ' ').slice(0, 90);
+      c.title = name || 'Conversation';
+      saveChats();
+      renderHistory();
+      renderChat();
+    });
+
+    var sh = document.createElement('button');
+    sh.type = 'button';
+    sh.textContent = 'Partager';
+    sh.addEventListener('click', function(){ shareChat(c); });
+
+    var de = document.createElement('button');
+    de.type = 'button';
+    de.className = 'danger';
+    de.textContent = 'Supprimer';
+    de.addEventListener('click', function(){
+      if(!window.confirm('Supprimer « ' + (c.title || 'Conversation') + ' » ?')) return;
+      chats = chats.filter(function(x){ return x.id !== c.id; });
+      if(currentId === c.id) currentId = null;
+      hOpen = null;
+      saveChats();
+      renderHistory();
+      renderChat();
+      toast('Conversation supprimée.');
+    });
+
+    acts.appendChild(rn);
+    acts.appendChild(sh);
+    acts.appendChild(de);
+    row.appendChild(b);
+    row.appendChild(mb);
+    historyEl.appendChild(row);
+    historyEl.appendChild(acts);
   });
 }
+if(hSearch) hSearch.addEventListener('input', renderHistory);
 
 /* ---------- chat ---------- */
 function renderChat(){
@@ -1301,10 +1653,10 @@ function renderChat(){
   messagesEl.innerHTML = '';
   if(!chat || !chat.messages.length){ emptyEl.style.display = ''; return; }
   emptyEl.style.display = 'none';
-  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i, m.acts)); });
+  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i, m.acts, m.img)); });
   scrollToBottom();
 }
-function messageNode(role, text, isError, idx, actList){
+function messageNode(role, text, isError, idx, actList, img){
   var row = document.createElement('div');
   row.className = 'msg ' + (role === 'user' ? 'user' : 'bot') + (role === 'user' ? '' : ' with-actions');
   if(role !== 'user'){
@@ -1316,17 +1668,29 @@ function messageNode(role, text, isError, idx, actList){
   b.className = 'bubble' + (isError ? ' error' : '');
   // une bulle encore vide est la réponse en cours : on montre des points
   b.textContent = text || (role !== 'user' ? '…' : '');
-  if(text.indexOf('```') >= 0) richCode(b, text);
+  if(String(text || '').indexOf('```') >= 0) richCode(b, text);
+  if(img){
+    var im = document.createElement('img');
+    im.className = 'shot';
+    im.src = img;
+    im.alt = 'Photo jointe';
+    b.insertBefore(im, b.firstChild);
+  }
   row.appendChild(b);
-  if(role !== 'user' && !isError && typeof idx === 'number'){
+  if(role !== 'user' && typeof idx === 'number'){
     var acts = document.createElement('div');
     acts.className = 'msg-actions';
-    acts.innerHTML = '<button class="msg-btn icon" data-act="rephrase" data-i="' + idx + '" aria-label="Reformuler ce message" title="Reformuler">' +
-                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11a8.5 8.5 0 1 0-2.7 6.2"/><path d="M20.5 4.5V11H14"/></svg></button>' +
-                     '<button class="msg-btn icon" data-act="speak" data-i="' + idx + '" aria-label="Lire ce message à voix haute" title="Lire">' +
-                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z"/><path d="M15.6 9a4.3 4.3 0 0 1 0 6"/><path d="M18.4 6.4a8 8 0 0 1 0 11.2"/></svg></button>';
-    row.appendChild(acts);
-    if(Array.isArray(actList) && actList.length) row.appendChild(actionCard(actList));
+    if(isError){
+      acts.innerHTML = '<button class="msg-btn retry" data-act="retry" data-i="' + idx + '">Réessayer</button>';
+      row.appendChild(acts);
+    }else{
+      acts.innerHTML = '<button class="msg-btn icon" data-act="rephrase" data-i="' + idx + '" aria-label="Reformuler ce message" title="Reformuler">' +
+                       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11a8.5 8.5 0 1 0-2.7 6.2"/><path d="M20.5 4.5V11H14"/></svg></button>' +
+                       '<button class="msg-btn icon" data-act="speak" data-i="' + idx + '" aria-label="Lire ce message à voix haute" title="Lire">' +
+                       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z"/><path d="M15.6 9a4.3 4.3 0 0 1 0 6"/><path d="M18.4 6.4a8 8 0 0 1 0 11.2"/></svg></button>';
+      row.appendChild(acts);
+      if(Array.isArray(actList) && actList.length) row.appendChild(actionCard(actList));
+    }
   }
   return row;
 }
@@ -1371,7 +1735,9 @@ messagesEl.addEventListener('click', function(e){
   if(!btn) return;
   var i = parseInt(btn.getAttribute('data-i'), 10);
   if(isNaN(i)) return;
-  if(btn.getAttribute('data-act') === 'rephrase') rephraseMessage(i, btn);
+  var act = btn.getAttribute('data-act');
+  if(act === 'retry') retryMessage(i);
+  else if(act === 'rephrase') rephraseMessage(i, btn);
   else speakMessage(i, btn);
 });
 function typingNode(){
@@ -1416,6 +1782,35 @@ var LEARN_SYSTEM =
   "Formule chaque information en 2 a 6 mots, du point de vue de Nova, par exemple \"aime faire de la musique\". " +
   "Reponds uniquement par un JSON de la forme {\"durable\":[\"...\"],\"temporary\":[\"...\"]}, sans texte autour. " +
   "Mets un maximum de 4 elements par liste, ou des listes vides.";
+
+/* ---------- résumé des vieux messages (la conversation reste longue) ---------- */
+var SUMMARY_SYSTEM =
+  "Tu résumes le début d'une conversation entre un utilisateur et son assistante Nova. " +
+  "Garde les faits utiles pour la suite : sujets abordés, décisions, noms, chiffres, préférences, tâches en cours. " +
+  "Ignore les salutations et les répétitions. Écris en français, en 120 mots maximum, sous forme de notes courtes. " +
+  "Réponds uniquement par le résumé, sans titre ni commentaire.";
+
+async function summarizeChat(chat, svc, key, model){
+  try{
+    if(!chat || !svc || !key || !model) return;
+    var keep = 16;
+    var cut = Math.max(0, chat.messages.length - keep);
+    var from = chat.sumUpto || 0;
+    if(cut - from < 8) return;            // pas encore assez de matière
+    var chunk = chat.messages.slice(from, cut).filter(function(m){ return m.content && !m.error; });
+    if(!chunk.length){ chat.sumUpto = cut; saveChats(); return; }
+    var txt = chunk.map(function(m){
+      return (m.role === 'user' ? 'Utilisateur : ' : 'Nova : ') + String(m.content).slice(0, 700);
+    }).join('\n');
+    var raw = await chatCall(svc, key, model, [{ role:'user', content:
+      (chat.summary ? ('Résumé actuel :\n' + chat.summary + '\n\n') : '') + 'Nouveaux échanges :\n' + txt }], SUMMARY_SYSTEM, 400);
+    var clean = String(raw || '').trim();
+    if(!clean) return;
+    chat.summary = clean.slice(0, 2000);
+    chat.sumUpto = cut;
+    saveChats();
+  }catch(e){ /* silencieux : la conversation reste utilisable sans résumé */ }
+}
 
 async function learnFromTurn(chatId, svc, key, model, userText, reply){
   try{
@@ -1471,7 +1866,12 @@ var APP_INFO = [
   "- Personnalisation, trois onglets : « Façon de répondre » (style et consignes), « Infos sur moi » (l'utilisateur ajoute lui-même des informations), « Mémoire » (ce que l'appli retient automatiquement).",
   "- Mémoire : après chaque échange, l'appli extrait en silence les informations DURABLES (goûts, métier, projets, préférences, situation) et ignore l'anecdotique (repas, météo, humeur du jour). Une information qui revient dans au moins 3 conversations différentes devient automatiquement une mémoire importante. L'utilisateur peut supprimer une entrée à la main.",
   "- Ce que tu reçois à chaque message : la description de Nova, les consignes de style, les infos sur moi et la mémoire de long terme.",
-  "- Mise à jour : au lancement, l'appli lit la version publiée sur GitHub ; si elle est plus récente, un bandeau « Mise à jour vX disponible » propose Installer ou Plus tard. Installer remplace le document courant par le nouveau HTML et redémarre aussitôt l'application, sans recharger le fichier du téléphone.",
+  "- Mise à jour : au lancement et toutes les 5 secondes, l'appli compare sa version et son contenu avec le fichier publié sur GitHub. Une différence affiche aussitôt un bandeau « Mise à jour vX disponible » (ou « Nouvelle version du fichier disponible »), même en pleine conversation. En arrière-plan, la surveillance se met en pause. Installer remplace le document courant par le nouveau HTML et redémarre l'application.",
+  "- Photos : la touche appareil photo joint une image, réduite à 1024 px en JPEG. La photo part une seule fois, avec le message suivant.",
+  "- Historique : une barre de recherche filtre les conversations par titre ou par texte. Le bouton ⋯ de chaque conversation permet de la renommer, la partager ou la supprimer.",
+  "- Raccourcis : des boutons au-dessus du champ texte remplissent le message (Personnalisation, onglet Réponse).",
+  "- Sauvegarde : les Paramètres exportent conversations, mémoire et réglages dans un fichier JSON, puis permettent de le réimporter. La clé API n'est jamais exportée.",
+  "- Quand une réponse échoue, la bulle d'erreur propose « Réessayer » et renvoie le même message.",
   "- Interface mobile : la barre de saisie reste au-dessus du clavier tactile, Entrée envoie, Maj+Entrée fait un saut de ligne, l'historique est conservé, Nova a un avatar rond violet.",
   "- Limites réelles : certains fournisseurs refusent les appels directs depuis un navigateur (CORS) et l'appli affiche alors l'erreur exacte du service ; quand un modèle est surchargé (429), l'appli relance la requête automatiquement jusqu'à ce qu'elle passe.",
   "- Quand le mode Agent est désactivé, tu n'as accès ni au téléphone, ni aux fichiers, ni aux réglages système, ni à Internet : tu produis du texte à partir de la conversation. Si on te demande une action hors de ta portée, dis-le clairement et propose ce que l'appli permet réellement de faire.",
@@ -1493,7 +1893,7 @@ function systemPrompt(){
 /* ---------- envoi ---------- */
 async function sendMessage(){
   var text = input.value.trim();
-  if(!text) return;
+  if(!text && !pendingImage) return;
   var svc = svcById(cfg.service);
   var key = cfg.savedKeys[cfg.service] || cfg.key || '';
   if(!svc || !cfg.model || !key){
@@ -1501,15 +1901,22 @@ async function sendMessage(){
     toast('Choisissez un service et un modèle dans les paramètres.');
     return { ok:false, error:'service, modèle ou clé manquant' };
   }
-  var chat = currentChat();
+    var chat = currentChat();
   if(!chat){
-    chat = { id: uid(), title: text.slice(0, 70), messages: [], updatedAt: Date.now(), topics: [] };
+    chat = { id: uid(), title: (text || 'Photo').slice(0, 70), messages: [], updatedAt: Date.now(), topics: [] };
     chats.push(chat);
     currentId = chat.id;
   }
-  chat.messages.push({ role:'user', content: text });
+
+  var shot = pendingImage || null;
+  var userMsg = { role:'user', content: text || 'Analyse cette photo.' };
+  if(shot) userMsg.img = shot;
+  chat.messages.push(userMsg);
   chat.updatedAt = Date.now();
+  if(!chat.title) chat.title = (text || 'Photo').slice(0, 70);
   input.value = '';
+  pendingImage = null;
+  showPhotoChip();
   resizeInput();
   sendBtn.disabled = true;
   stopTts();
@@ -1520,14 +1927,23 @@ async function sendMessage(){
   messagesEl.appendChild(typingNode());
   scrollToBottom();
 
-  var history = chat.messages
-    .filter(function(m){ return !m.error && m.content; })
-    .slice(-20)
-    .map(function(m){ return { role: m.role, content: m.content }; });
+  var usable = [];
+  chat.messages.forEach(function(m){ if(!m.error && m.content) usable.push(m); });
+  var recent = usable.slice(-20);
+  var lastUserPos = -1;
+  recent.forEach(function(m, k){ if(m.role === 'user') lastUserPos = k; });
+  /* une seule photo dans l'envoi : les anciennes restent affichées, elles ne
+     repartent pas chez le fournisseur (poids et coût inutiles) */
+  var history = recent.map(function(m, k){
+    return { role: m.role, content: m.content, img: (k === lastUserPos ? (m.img || null) : null) };
+  });
 
   try{
     var liveToo = live.on;
     var sys = systemPrompt() + (liveToo ? '\n\nMode direct : conversation orale. Réponds en une phrase courte, deux au maximum, sans liste ni titre. Va droit au but.' : '');
+    if(chat.summary){
+      sys = 'Résumé du début de cette conversation (les messages anciens ne sont plus envoyés) :\n' + chat.summary + '\n\n' + sys;
+    }
     var maxOut = liveToo ? 400 : 1200;
     var raw = '';
     var streamed = false;
@@ -1575,6 +1991,7 @@ async function sendMessage(){
       });
     }
     learnFromTurn(chat.id, svc, key, cfg.model, text, reply);
+    summarizeChat(chat, svc, key, cfg.model);
     return { ok:true, reply:reply };
   }catch(e){
     // la bulle vide posée pour le flux ne doit pas rester si rien n'est arrivé
@@ -1609,7 +2026,28 @@ function resizeInput(){
   input.style.height = Math.min(input.scrollHeight, 180) + 'px';
 }
 function updateSendState(){
-  sendBtn.disabled = !input.value.trim();
+  sendBtn.disabled = !input.value.trim() && !pendingImage;
+}
+/* Réessayer : on reprend le message de l'utilisateur qui a échoué. */
+function retryMessage(idx){
+  var chat = currentChat();
+  if(!chat) return;
+  var msgs = chat.messages;
+  if(!msgs[idx]) return;
+  var i = idx;
+  while(i >= 0 && msgs[i] && msgs[i].role !== 'user'){ msgs.splice(i, 1); i--; }
+  if(i < 0 || !msgs[i]){ toast('Message introuvable.'); return; }
+  var text = msgs[i].content || '';
+  var img = msgs[i].img || null;
+  msgs.splice(i, 1);
+  saveChats();
+  renderChat();
+  pendingImage = img;
+  showPhotoChip();
+  input.value = text;
+  resizeInput();
+  updateSendState();
+  sendMessage();
 }
 input.addEventListener('input', function(){ resizeInput(); updateSendState(); });
 
@@ -1731,7 +2169,7 @@ function systemSpeak(text, onEnd){
     var u = new SpeechSynthesisUtterance(clean);
     var fr = /[àâçéèêëîïôùûüÿœ]/i.test(clean);
     u.lang = fr ? 'fr-FR' : (navigator.language || 'fr-FR');
-    u.rate = 1; u.pitch = 1;
+    u.rate = cfg.rate || 1; u.pitch = 1;
     var voices = speechSynthesis.getVoices() || [], pick = null, fb = null;
     for(var i=0;i<voices.length;i++){
       var v = voices[i];
@@ -1829,7 +2267,7 @@ async function googleTts(svc, key, text){
     try{
       var blob = await binaryPost(geminiUrl(svc, GOOGLE_TTS_MODELS[i], key), authHeaders(svc, key), JSON.stringify({
         contents:[{ parts:[{ text:text }] }],
-        generationConfig:{ responseModalities:['AUDIO'], speechConfig:{ voiceConfig:{ prebuiltVoiceConfig:{ voiceName:'Kore' } } } }
+        generationConfig:{ responseModalities:['AUDIO'], speechConfig:{ voiceConfig:{ prebuiltVoiceConfig:{ voiceName: (cfg && cfg.voice) || 'Kore' } } } }
       }));
       var txt = await blob.text();
       var j = JSON.parse(txt);
@@ -3055,6 +3493,9 @@ function openPanel(){
   updateDirty();
   applySpeakToggle();
   refreshSttOptions();
+  fillVoiceSelect();
+  renderLog();
+  renderUpdNote();
   panelBody.scrollTop = 0;
 }
 function closePanel(){
@@ -3292,6 +3733,297 @@ function renderMemory(){
   });
 }
 
+/* ============================================================
+   Photos, raccourcis, journal, sauvegarde, partage
+   ============================================================ */
+/* ---------- photos ---------- */
+function shrinkImage(file){
+  return new Promise(function(resolve, reject){
+    var fr = new FileReader();
+    fr.onload = function(){
+      var img = new Image();
+      img.onload = function(){
+        var max = 1024, w = img.width || max, h = img.height || max;
+        if(w > max || h > max){
+          var k = Math.min(max / w, max / h);
+          w = Math.round(w * k); h = Math.round(h * k);
+        }
+        try{
+          var c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.82));
+        }catch(e){ resolve(String(fr.result)); }
+      };
+      img.onerror = function(){ reject(new Error('image illisible')); };
+      img.src = String(fr.result);
+    };
+    fr.onerror = function(){ reject(new Error('lecture impossible')); };
+    fr.readAsDataURL(file);
+  });
+}
+function showPhotoChip(){
+  if(!photoChip) return;
+  if(pendingImage){
+    if(photoThumb) photoThumb.src = pendingImage;
+    photoChip.hidden = false;
+  }else{
+    photoChip.hidden = true;
+    if(photoThumb) photoThumb.removeAttribute('src');
+  }
+}
+if($('photoBtn')) $('photoBtn').addEventListener('click', function(){ if(photoFile) photoFile.click(); });
+if($('photoClear')) $('photoClear').addEventListener('click', function(){
+  pendingImage = null;
+  showPhotoChip();
+  updateSendState();
+});
+if(photoFile) photoFile.addEventListener('change', async function(){
+  var f = photoFile.files && photoFile.files[0];
+  photoFile.value = '';
+  if(!f) return;
+  try{
+    pendingImage = await shrinkImage(f);
+    showPhotoChip();
+    updateSendState();
+    toast('Photo ajoutée.');
+  }catch(e){ toast('Photo impossible : ' + (e.message || 'fichier refusé')); }
+});
+var startersEl = $('starters');
+if(startersEl) startersEl.addEventListener('click', function(e){
+  var b = e.target && e.target.closest ? e.target.closest('.starter') : null;
+  if(!b) return;
+  if(b.getAttribute('data-act') === 'photo'){ if(photoFile) photoFile.click(); return; }
+  input.value = b.getAttribute('data-p') || '';
+  resizeInput(); updateSendState(); input.focus();
+});
+
+/* ---------- raccourcis ---------- */
+function renderShortcuts(){
+  var list = Array.isArray(cfg.shortcuts) ? cfg.shortcuts : [];
+  if(shortcutBar){
+    shortcutBar.innerHTML = '';
+    shortcutBar.hidden = !list.length;
+    list.forEach(function(s){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sc-chip';
+      b.textContent = s;
+      b.title = s;
+      b.addEventListener('click', function(){
+        input.value = s;
+        resizeInput(); updateSendState(); input.focus();
+      });
+      shortcutBar.appendChild(b);
+    });
+  }
+  var el = $('scList');
+  if(el){
+    el.innerHTML = '';
+    if(!list.length){
+      el.appendChild(emptyRow('Aucun raccourci. Ajoutez-en un ci-dessous.'));
+    }else{
+      list.forEach(function(s, i){
+        el.appendChild(listRow(s, '', function(){
+          cfg.shortcuts = list.filter(function(x, k){ return k !== i; });
+          saveCfg();
+          renderShortcuts();
+        }));
+      });
+    }
+  }
+}
+var scEditor = $('scEditor'), scInput = $('scInput');
+function openScEditor(open){
+  if(!scEditor) return;
+  scEditor.style.display = open ? 'block' : 'none';
+  if(open && scInput){ scInput.value = ''; scInput.focus(); }
+}
+if($('scNewBtn')) $('scNewBtn').addEventListener('click', function(){ openScEditor(true); });
+if($('scCancel')) $('scCancel').addEventListener('click', function(){ openScEditor(false); });
+if($('scAdd')) $('scAdd').addEventListener('click', function(){
+  var t = String(scInput.value || '').trim().replace(/\s+/g, ' ');
+  if(!t){ scInput.focus(); return; }
+  cfg.shortcuts = (Array.isArray(cfg.shortcuts) ? cfg.shortcuts : []).concat([t.slice(0, 120)]);
+  saveCfg();
+  openScEditor(false);
+  renderShortcuts();
+  toast('Raccourci ajouté.');
+});
+
+/* ---------- journal des appels ---------- */
+function renderLog(){
+  var el = $('reqLog');
+  if(!el) return;
+  el.innerHTML = '';
+  if(!reqLog.length){ el.appendChild(emptyRow('Aucun appel pour le moment.')); return; }
+  reqLog.forEach(function(r){
+    var row = document.createElement('div');
+    row.className = 'log-row';
+    var d = new Date(r.t);
+    var t = document.createElement('span');
+    t.className = 't';
+    t.textContent = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2);
+    var h = document.createElement('span');
+    h.className = 'h';
+    h.textContent = r.host + (r.note ? ' · ' + r.note : '');
+    h.title = h.textContent;
+    var s = document.createElement('span');
+    s.className = 's ' + ((r.status && r.status < 400) ? 'ok' : 'bad');
+    s.textContent = r.status ? String(r.status) : 'échec';
+    row.appendChild(t); row.appendChild(h); row.appendChild(s);
+    el.appendChild(row);
+  });
+}
+if($('logClear')) $('logClear').addEventListener('click', function(){ reqLog.length = 0; renderLog(); });
+
+/* ---------- voix : choix du nom et du débit ---------- */
+var VOICES = [
+  { id:'Kore',    label:'Kore · féminine, chaleureuse' },
+  { id:'Aoede',   label:'Aoede · féminine, claire' },
+  { id:'Leda',    label:'Leda · féminine, jeune' },
+  { id:'Zephyr',  label:'Zephyr · féminine, douce' },
+  { id:'Puck',    label:'Puck · masculine, vive' },
+  { id:'Charon',  label:'Charon · masculine, grave' },
+  { id:'Fenrir',  label:'Fenrir · masculine, posée' }
+];
+function fillVoiceSelect(){
+  var vs = $('voiceSelect'), rs = $('rateSelect');
+  if(vs){
+    vs.innerHTML = '';
+    VOICES.forEach(function(v){
+      var o = document.createElement('option');
+      o.value = v.id; o.textContent = v.label;
+      vs.appendChild(o);
+    });
+    vs.value = cfg.voice || 'Kore';
+  }
+  if(rs){
+    rs.innerHTML = '';
+    [['0.85','Lent'],['1','Normal'],['1.15','Rapide'],['1.3','Très rapide']].forEach(function(p){
+      var o = document.createElement('option');
+      o.value = p[0]; o.textContent = p[1];
+      rs.appendChild(o);
+    });
+    rs.value = String(cfg.rate || 1);
+  }
+}
+if($('voiceSelect')) $('voiceSelect').addEventListener('change', function(){
+  cfg.voice = this.value || 'Kore';
+  saveCfg();
+  voiceCache = {};
+  var n = $('voiceNote');
+  if(n) n.textContent = 'Voix enregistrée. Testez-la avec « Tester la voix ».';
+  toast('Voix enregistrée.');
+});
+if($('rateSelect')) $('rateSelect').addEventListener('change', function(){
+  cfg.rate = parseFloat(this.value) || 1;
+  saveCfg();
+  var n = $('voiceNote');
+  if(n) n.textContent = 'Débit enregistré pour la voix du téléphone.';
+  toast('Débit enregistré.');
+});
+
+/* ---------- export, partage, sauvegarde ---------- */
+function download(name, text, type){
+  try{
+    var blob = new Blob([text], { type: type || 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ try{ URL.revokeObjectURL(url); }catch(e){} }, 5000);
+    return true;
+  }catch(e){ return false; }
+}
+function chatText(c){
+  var lines = ['Nova — ' + (c.title || 'Conversation'), '']; 
+  (c.messages || []).forEach(function(m){
+    lines.push((m.role === 'user' ? 'Moi : ' : 'Nova : ') + (m.content || ''));
+    if(m.img) lines.push('[photo jointe]');
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+async function shareChat(c){
+  if(!c) return;
+  var txt = chatText(c);
+  if(navigator.share){
+    try{ await navigator.share({ title: c.title || 'Nova', text: txt }); return; }
+    catch(e){ if(e && e.name === 'AbortError') return; }
+  }
+  try{ await navigator.clipboard.writeText(txt); toast('Conversation copiée.'); return; }catch(e){}
+  if(download('nova-chat.txt', txt, 'text/plain')) toast('Fichier texte enregistré.');
+  else toast('Partage impossible ici : copiez le texte à la main.');
+}
+function exportAll(){
+  var data = {
+    app:'nova', at:Date.now(), version:VERSION,
+    chats: chats, memory: memory, aboutMe: aboutMe,
+    style: cfg.system || '', shortcuts: cfg.shortcuts || [],
+    service: cfg.service || '', model: cfg.model || ''
+  };
+  var name = 'nova-' + new Date().toISOString().slice(0, 10) + '.json';
+  var note = $('backupNote');
+  if(download(name, JSON.stringify(data, null, 2))){
+    if(note) note.textContent = 'Sauvegarde prête : ' + name;
+    toast('Sauvegarde prête (sans la clé).');
+  }else if(note){ note.textContent = 'Export impossible ici.'; }
+}
+function importAll(file){
+  var fr = new FileReader();
+  fr.onload = function(){
+    try{
+      var d = JSON.parse(String(fr.result));
+      if(!d || !Array.isArray(d.chats)) throw new Error('fichier non reconnu');
+      chats = d.chats.filter(function(c){ return c && c.id && Array.isArray(c.messages); });
+      if(Array.isArray(d.memory)) memory = d.memory;
+      if(Array.isArray(d.aboutMe)) aboutMe = d.aboutMe;
+      if(typeof d.style === 'string') cfg.system = d.style;
+      if(Array.isArray(d.shortcuts)) cfg.shortcuts = d.shortcuts;
+      if(d.service && svcById(d.service)) cfg.service = d.service;
+      if(d.model) cfg.model = d.model;
+      saveCfg();
+      lsSet(K.mem, memory);
+      lsSet(K.me, aboutMe);
+      currentId = chats.length ? chats[0].id : null;
+      saveChats();
+      renderChat(); renderHistory(); renderShortcuts(); renderInfo(); renderMemory();
+      var note = $('backupNote');
+      if(note) note.textContent = chats.length + ' conversation(s) restaurée(s). Recollez votre clé API.';
+      toast(chats.length + ' conversation(s) restaurée(s).');
+    }catch(e){
+      var n2 = $('backupNote');
+      if(n2) n2.textContent = 'Import impossible : ' + (e.message || 'fichier invalide');
+      toast('Import impossible : ' + (e.message || 'fichier invalide'));
+    }
+  };
+  fr.onerror = function(){ toast('Lecture du fichier impossible.'); };
+  fr.readAsText(file);
+}
+if($('exportBtn')) $('exportBtn').addEventListener('click', exportAll);
+if($('importBtn')) $('importBtn').addEventListener('click', function(){ if($('importFile')) $('importFile').click(); });
+if($('importFile')) $('importFile').addEventListener('change', function(){
+  var f = this.files && this.files[0];
+  this.value = '';
+  if(f) importAll(f);
+});
+
+/* ---------- texte reçu d'une autre appli (?text=…) ---------- */
+function takeSharedText(){
+  try{
+    var q = new URLSearchParams(location.search || '');
+    var t = q.get('text') || q.get('share') || q.get('t');
+    if(!t) return;
+    input.value = String(t).slice(0, 4000);
+    resizeInput(); updateSendState();
+    try{ history.replaceState(null, '', location.pathname + location.hash); }catch(e){}
+    setTimeout(function(){ toast('Texte reçu d’une autre appli.'); }, 500);
+  }catch(e){}
+}
+
 /* ---------- clavier ---------- */
 document.addEventListener('keydown', function(e){
   if(e.key === 'Escape'){
@@ -3304,7 +4036,13 @@ document.addEventListener('keydown', function(e){
 /* ---------- démarrage ---------- */
 renderChat();
 renderHistory();
+renderShortcuts();
+renderLog();
+showPhotoChip();
+fillVoiceSelect();
 checkForUpdate();
+startUpdateWatch();
+takeSharedText();
 
 })();
 </script>
