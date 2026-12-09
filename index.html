@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.0">
+<meta name="app-version" content="1.9.1">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -3347,7 +3347,16 @@ function cloudTtsSpec(){
   var o = k('openai'); if(o) return { id:'openai', key:o };
   return null;
 }
-function cloudTtsReady(){ return !!cloudTtsSpec(); }
+/* Quota : la voix en ligne est gratuite dans une limite, pas sans limite.
+   Quand le service refuse (429), Nova ne relance pas en boucle : elle met
+   la voix en ligne en pause 10 minutes et lit autrement. */
+var cloudQuotaUntil = 0;
+function cloudTtsReady(){ return !!cloudTtsSpec() && Date.now() >= cloudQuotaUntil; }
+function cloudQuotaOut(why){
+  cloudQuotaUntil = Date.now() + 10 * 60000;
+  try{ NLOG.warn('voix', 'quota voix en ligne atteint : pause de 10 min (' + why + ')'); }catch(e){}
+  try{ toast('Quota de la voix en ligne atteint. Nova lit autrement pendant 10 minutes.'); }catch(e){}
+}
 function cloudTtsName(){ var s = cloudTtsSpec(); return s ? (s.id === 'google' ? 'Google' : 'OpenAI') : ''; }
 function pcmWav(bin, rate){
   var n = bin.length >> 1, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
@@ -3535,6 +3544,8 @@ async function fetchTtsBlob(text){
     catch(e){
       voiceLastError = (e && e.message) || 'voix en ligne indisponible';
       try{ NLOG.warn('voix', 'voix en ligne ratée : ' + voiceLastError); }catch(e2){}
+      /* quota refusé : inutile de redemander la même chose à chaque phrase */
+      if(/\b429\b|quota|resource_exhausted|exceeded|too many requests/i.test(voiceLastError)) cloudQuotaOut(voiceLastError.slice(0, 60));
       /* secours : le modèle local, lent mais présent */
       return kokoroBlob(text);
     }
