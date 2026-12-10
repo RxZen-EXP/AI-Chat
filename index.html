@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.2">
+<meta name="app-version" content="1.9.3">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -577,8 +577,6 @@ html[data-theme="light"] .seg-btn.on{background:linear-gradient(135deg,#7c3aed,#
 html[data-theme="light"] #jumpBtn{background:#fff;color:#4c1d95;box-shadow:0 10px 26px rgba(60,30,140,.18)}
 html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
 /* barre de chargement du modèle vocal */
-.kok-bar{height:6px;border-radius:99px;background:rgba(140,120,200,.22);overflow:hidden;margin:6px 0 2px}
-.kok-bar>i{display:block;height:100%;width:2%;background:linear-gradient(90deg,var(--violet),var(--violet-deep));transition:width .25s ease}
 </style>
 </head>
 <body>
@@ -713,7 +711,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         </label>
         <p class="status" id="ttsNote"></p>
         <p class="sec-desc" style="margin-top:8px">En mode direct (touche ondes), Nova parle toujours à voix haute, même si cette option est coupée.</p>
-        <p class="sec-desc" style="margin-top:10px">Nova lit les réponses avec Kokoro, un modèle de voix qui tourne sur le téléphone. Le modèle compact (93 Mo) se télécharge une seule fois depuis Hugging Face, puis reste dans le cache. Les 55 voix viennent du même dépôt. Une voix d'une autre langue lit le français avec son accent.</p>
+        <p class="sec-desc" style="margin-top:10px">Nova lit avec le moteur de voix du téléphone (Samsung ou Google). Aucun serveur, aucun téléchargement : la phrase part tout de suite. Choisissez la voix la moins robotique ci-dessous.</p>
         <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
         <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
         <div id="sttKeyRow" hidden>
@@ -729,29 +727,18 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         <p class="status" id="ttsTestNote"></p>
         <label class="lbl" for="ttsEngineSel" style="display:block;margin-top:16px">Moteur vocal</label>
         <div class="select"><select id="ttsEngineSel" aria-label="Moteur vocal">
-          <option value="online">Voix en ligne, tout de suite</option>
           <option value="phone">Voix du téléphone</option>
-          <option value="kokoro">Kokoro, sur le téléphone</option>
+          <option value="online">Voix en ligne (clé API)</option>
         </select></div>
         <p class="status" id="ttsEngineNote"></p>
-        <label class="switch-row" for="kokPreloadToggle" style="margin-top:12px">
-          <span>Charger la voix au démarrage</span>
-          <span class="switch" id="kokPreloadSwitch"><input type="checkbox" id="kokPreloadToggle"><i></i></span>
-        </label>
-        <p class="status" id="kokPreloadNote"></p>
-        <label class="lbl" for="voiceSelect" style="display:block;margin-top:12px">Voix Kokoro</label>
+        <label class="lbl" for="voiceSelect" style="display:block;margin-top:12px">Voix du téléphone</label>
         <div class="select"><select id="voiceSelect" aria-label="Voix de Nova"></select></div>
-        <p class="status" id="kokVoiceNote"></p>
-        <label class="lbl" for="rateSelect" style="display:block;margin-top:12px">Débit de la voix</label>
-        <div class="select"><select id="rateSelect" aria-label="Débit de la voix"></select></div>
-        <p class="status" id="kokNote">—</p>
-        <div class="kok-bar" id="kokBar" hidden><i></i></div>
-        <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:10px">
-          <button class="btn sm" id="kokLoad">Charger le modèle</button>
-          <button class="btn sm" id="kokFree">Libérer la mémoire</button>
-          <button class="btn sm" id="kokClear">Vider le cache</button>
+        <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:8px">
+          <button class="btn sm" id="voiceRefresh">Actualiser les voix</button>
         </div>
         <p class="status" id="voiceNote"></p>
+        <label class="lbl" for="rateSelect" style="display:block;margin-top:12px">Débit de la voix</label>
+        <div class="select"><select id="rateSelect" aria-label="Débit de la voix"></select></div>
       </section>
 
       <section class="card">
@@ -949,207 +936,6 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
     <p class="mic-alt">La dictée Google AI passe par gemini-3.5-transcribe, un vrai moteur de transcription. Groq reste le plus rapide.</p>
   </div>
 </div>
-
-<script type="text/plain" id="kokWorkerSrc">
-var ORT_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
-var REPO = 'https://huggingface.co/Nyxie-AI/KokoroTTS/resolve/main/';
-/* Deux modèles, du plus léger au plus lourd. Le quantifié (93 Mo) tient dans
-   la mémoire d'un téléphone ; le complet (325 Mo) ne sert que si le premier
-   échoue. Les deux prennent les mêmes entrées : input_ids, style, speed. */
-var MODELS = [
-  { url:'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_quantized.onnx',
-    label:'modèle vocal compact', mb:93 },
-  { url:REPO + 'model.onnx', label:'modèle vocal complet', mb:325 }
-];
-var CACHE = 'nova-kokoro-v2', OLD_CACHE = 'nova-kokoro-v1', SR = 24000;
-var sess = null, vocab = null, pad = 0, state = 'idle', loading = null, voices = {};
-var cancelAt = 0;   /* une lecture annulée jette le calcul en cours */
-function note(t, p){ self.postMessage({ type:'progress', text:t, pct:(typeof p === 'number' ? p : -1) }); }
-function cacheOpen(){
-  try{ return (self.caches && caches.open) ? caches.open(CACHE) : Promise.resolve(null); }
-  catch(e){ return Promise.resolve(null); }
-}
-function join(chunks, size){
-  var out = new Uint8Array(size), at = 0;
-  for(var i=0;i<chunks.length;i++){ out.set(chunks[i], at); at += chunks[i].length; }
-  return out;
-}
-async function getFile(url, label){
-  var c = await cacheOpen();
-  if(c){
-    try{
-      var hit = await c.match(url);
-      if(hit){
-        var b0 = await hit.arrayBuffer();
-        if(b0.byteLength){ note(label + ' : déjà en cache.', -1); return b0; }
-      }
-    }catch(e){}
-  }
-  var r;
-  try{ r = await fetch(url, { mode:'cors' }); }
-  catch(e){ throw new Error(label + ' : réseau indisponible'); }
-  if(!r.ok) throw new Error(label + ' : HTTP ' + r.status);
-  var total = parseInt(r.headers.get('content-length') || '0', 10), chunks = null, loaded = 0, last = 0, out = null;
-  /* Un seul tampon, à la taille annoncée : plus de double copie du modèle
-     en mémoire. La copie en fin de téléchargement faisait dépasser la
-     mémoire du téléphone, qui fermait alors l'onglet à 100 %. */
-  if(r.body && r.body.getReader){
-    var rd = r.body.getReader();
-    if(total > 0 && total < 1200000000) out = new Uint8Array(total);
-    if(!out) chunks = [];
-    for(;;){
-      var st = await rd.read();
-      if(st.done) break;
-      var v = st.value;
-      if(out){
-        if(loaded + v.length > out.length){
-          var grown = new Uint8Array(Math.max(out.length + 1048576, loaded + v.length));
-          grown.set(out.subarray(0, loaded));
-          out = grown;
-        }
-        out.set(v, loaded);
-      }else{
-        chunks.push(v);
-      }
-      loaded += v.length;
-      var now = Date.now();
-      if(total && now - last > 250){
-        last = now;
-        var pct = Math.min(100, Math.round(loaded / total * 100));
-        note('Téléchargement ' + label + ' : ' + pct + ' % (' + Math.round(loaded / 1048576) + ' / ' + Math.round(total / 1048576) + ' Mo)', pct);
-      }
-    }
-  }else{
-    var ab = await r.arrayBuffer();
-    out = new Uint8Array(ab);
-    loaded = ab.byteLength;
-  }
-  if(!out){
-    out = join(chunks, loaded);
-    chunks = null;
-  }else if(out.length !== loaded){
-    out = out.slice(0, loaded);
-  }
-  if(c){
-    try{ await c.put(url, new Response(out, { headers:{ 'content-type':'application/octet-stream' } })); }
-    catch(e){ note(label + ' non gardé en cache (mémoire pleine).', -1); }
-  }
-  return out.buffer;
-}
-async function init(){
-  if(state === 'ready' && sess) return;
-  if(loading) return loading;
-  loading = (async function(){
-    note('Préparation du moteur audio…', 1);
-    importScripts(ORT_URL + 'ort.min.js');
-    if(!self.ort) throw new Error('bibliothèque ONNX non chargée');
-    ort.env.wasm.numThreads = 1;
-    ort.env.wasm.wasmPaths = ORT_URL;
-    /* L'ancien cache v1 garde 325 Mo sur le téléphone : on le supprime. */
-    try{ if(self.caches && caches.delete) caches.delete(OLD_CACHE); }catch(e){}
-    var lastErr = null;
-    var mem = (self.navigator && navigator.deviceMemory) || 0;
-    for(var mi = 0; mi < MODELS.length && !sess; mi++){
-      /* Le modèle complet demande environ 1,7 Go : inutile de le tenter sur
-         un téléphone de 4 Go ou moins, l'onglet serait fermé. */
-      if(mi > 0 && mem > 0 && mem < 8) break;   // le gros modèle demande ~1,7 Go
-      var mdl = MODELS[mi], buf = null;
-      try{
-        buf = await getFile(mdl.url, mdl.label + ' (' + mdl.mb + ' Mo)');
-      }catch(e){
-        lastErr = e;
-        if(mi < MODELS.length - 1) note('Modèle compact indisponible, essai du modèle complet…', 96);
-        continue;
-      }
-      try{
-        note('Création du moteur vocal (quelques secondes)…', 97);
-        sess = await ort.InferenceSession.create(buf, { executionProviders:['wasm'], graphOptimizationLevel:'all' });
-      }catch(e){
-        lastErr = e; sess = null;
-        /* Fichier abîmé dans le cache : on le jette pour le retélécharger.
-           On ne tente pas le gros modèle : il demande encore plus de mémoire. */
-        try{ var cc = await cacheOpen(); if(cc) await cc.delete(mdl.url); }catch(e2){}
-        break;
-      }finally{
-        buf = null;
-      }
-    }
-    if(!sess) throw (lastErr || new Error('moteur vocal indisponible'));
-    var tb = await getFile(REPO + 'tokenizer.json', 'tokenizer');
-    var tok = JSON.parse(new TextDecoder().decode(new Uint8Array(tb)));
-    vocab = (tok && tok.model && tok.model.vocab) || {};
-    if(!(vocab['$'] >= 0)) throw new Error('tokenizer illisible');
-    pad = vocab['$'];
-    state = 'ready';
-    self.postMessage({ type:'ready' });
-  })();
-  try{ await loading; }
-  catch(e){
-    state = 'error'; loading = null; sess = null;
-    if(e && (e.name === 'RangeError' || /out of memory|memory access|allocation|failed to allocate|can't create a session|abort\(/i.test(String(e.message || '')))) throw new Error('mémoire insuffisante pour le modèle vocal');
-    throw e;
-  }
-}
-async function loadVoice(id){
-  id = id || 'ff_siwis';
-  if(voices[id]) return voices[id];
-  var buf = await getFile(REPO + id + '.bin', 'voix ' + id);
-  var f = new Float32Array(buf);
-  if(f.length < 1024 || f.length % 256) throw new Error('voix ' + id + ' illisible');
-  voices[id] = f;
-  return f;
-}
-async function speak(m){
-  await init();
-  var voice = await loadVoice(m.voice);
-  var ph = String(m.phonemes || '');
-  var ids = [];
-  for(var i=0;i<ph.length;i++){
-    var id = vocab[ph.charAt(i)];
-    if(typeof id === 'number') ids.push(id);
-  }
-  if(!ids.length) throw new Error('rien à prononcer');
-  if(ids.length > 510) ids = ids.slice(0, 510);
-  var rows = Math.floor(voice.length / 256);
-  var row = Math.min(rows - 1, ids.length);
-  var style = voice.subarray(row * 256, row * 256 + 256);
-  var input = new Int32Array(ids.length + 2);
-  input[0] = pad; input[ids.length + 1] = pad;
-  for(var k=0;k<ids.length;k++) input[k + 1] = ids[k];
-  var big = new BigInt64Array(input.length);
-  for(var j=0;j<input.length;j++) big[j] = BigInt(input[j]);
-  var t0 = Date.now();
-  var res = await sess.run({
-    input_ids: new ort.Tensor('int64', big, [1, input.length]),
-    style: new ort.Tensor('float32', Float32Array.from(style), [1, 256]),
-    speed: new ort.Tensor('float32', new Float32Array([m.speed || 1]), [1])
-  });
-  var wave = res.waveform.data;
-  return { wave: wave.slice(0), ms: Date.now() - t0 };
-}
-self.onmessage = async function(ev){
-  var m = ev.data || {};
-  try{
-    if(m.type === 'init'){ await init(); self.postMessage({ type:'ok', id:m.id }); }
-    else if(m.type === 'voice'){ await init(); await loadVoice(m.voice); self.postMessage({ type:'ok', id:m.id }); }
-    else if(m.type === 'cancel'){ cancelAt++; self.postMessage({ type:'ok', id:m.id }); }
-    else if(m.type === 'speak'){
-      var at = cancelAt;
-      var out = await speak(m);
-      /* l'appli a arrêté la lecture pendant le calcul : le son est jeté */
-      if(at !== cancelAt){ self.postMessage({ type:'error', id:m.id, message:'lecture annulée' }); return; }
-      self.postMessage({ type:'audio', id:m.id, samples:out.wave.buffer, sec:out.wave.length / SR, ms:out.ms }, [out.wave.buffer]);
-    }
-    else if(m.type === 'release'){
-      if(sess){ try{ sess.release(); }catch(e){} }
-      sess = null; state = 'idle'; loading = null; voices = {};
-      self.postMessage({ type:'ok', id:m.id });
-    }
-  }catch(e){
-    self.postMessage({ type:'error', id:m.id, message:(e && e.message) || 'erreur vocale' });
-  }
-};
-</script>
 
 <script>
 (function(){
@@ -2006,16 +1792,18 @@ async function chatStream(svc, key, model, history, system, maxTokens, onDelta){
 /* ---------- état ---------- */
 var DEFAULT_SHORTCUTS = ['Résume ce texte', 'Corrige mes fautes', 'Explique simplement', 'Donne-moi des idées'];
 var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false, agent:true,
-                   voice:'Kore', rate:1, shortcuts:[], ttsEngine:'kokoro', kvoice:'ff_siwis' };
+                   voice:'Kore', rate:1.3, pitch:1, shortcuts:[], ttsEngine:'phone', ttsVoiceId:'' };
 var cfg = lsGet(K.cfg, null) || JSON.parse(JSON.stringify(defaultCfg));
 if(!cfg.savedKeys) cfg.savedKeys = {};
 if(!cfg.models) cfg.models = {};
 if(!Array.isArray(cfg.shortcuts)) cfg.shortcuts = DEFAULT_SHORTCUTS.slice();
 if(!cfg.voice) cfg.voice = 'Kore';
-if(!cfg.rate) cfg.rate = 1;
-if(cfg.ttsEngine !== 'phone' && cfg.ttsEngine !== 'online') cfg.ttsEngine = 'kokoro';
-if(cfg.kokPreload !== false) cfg.kokPreload = true;
-if(!cfg.kvoice) cfg.kvoice = 'ff_siwis';
+if(!cfg.rate) cfg.rate = 1.3;
+if(cfg.ttsEngine !== 'phone' && cfg.ttsEngine !== 'online') cfg.ttsEngine = 'phone';
+/* les anciennes versions lisaient a 1 : on passe a 1.3 une seule fois */
+if(!cfg.rateSet){ cfg.rate = 1.3; cfg.rateSet = true; }
+if(!(cfg.pitch >= 0.5)) cfg.pitch = 1;
+if(!cfg.ttsVoiceId) cfg.ttsVoiceId = '';
 var chats = lsGet(K.chats, []) || [];
 var currentId = lsGet(K.cur, null);
 var memory = lsGet(K.mem, []) || [];
@@ -2803,10 +2591,10 @@ if(speakToggle){
   speakToggle.addEventListener('change', function(){
     cfg.speak = !!speakToggle.checked;
     saveCfg();
-    if(!cfg.speak){ try{ speechSynthesis.cancel(); }catch(e){} kok.abort++; }
+    if(!cfg.speak){ try{ speechSynthesis.cancel(); }catch(e){} voiceStop(); }
     applySpeakToggle();
     /* on prépare le modèle tout de suite : le premier message s'ouvre plus vite */
-    if(cfg.speak && ttsEngine() === 'kokoro') kokInit().catch(function(){});
+    if(cfg.speak) warmPhoneVoices();
     if(cfg.speak) autoPickEngine();
   });
 }
@@ -2823,541 +2611,147 @@ function cleanSpeakText(text){
     .slice(0, 1200);
 }
 /* stopTts est défini plus bas, avec la file de phrases. */
+/* ---------- voix du téléphone (Web Speech) ----------
+   La voix vient du moteur TTS installé sur Android (Samsung ou Google).
+   Aucun serveur, aucun téléchargement : la phrase part tout de suite. */
+var phoneVoices = [];
+var phoneVoiceFail = '';
+var phoneVoiceWarned = false;
+var VOICE_QUALITY = /natural|neural|premium|enhanced|high[\s-]?quality|wavenet|studio|samsung/i;
+function phoneLang(v){ return String((v && v.lang) || '').replace('_', '-').toLowerCase(); }
+/* Tri : français d'abord, fr-FR en tête, voix installée (hors ligne) avant
+   les voix réseau, puis la meilleure qualité. */
+function phoneRank(v){
+  var lang = phoneLang(v), score = 0;
+  if(lang === 'fr-fr') score += 100;
+  else if(/^fr(-|$)/.test(lang)) score += 70;
+  else return -1;
+  if(v.localService) score += 20;
+  if(VOICE_QUALITY.test(v.name || '')) score += 12;
+  if(/samsung/i.test(v.name || '')) score += 8;   /* la voix preferee de l'utilisateur */
+  return score;
+}
+function phoneVoiceList(){
+  try{
+    var list = speechSynthesis.getVoices() || [];
+    if(list.length) phoneVoices = list;
+  }catch(e){}
+  return phoneVoices.slice().sort(function(a, b){ return phoneRank(b) - phoneRank(a); });
+}
+function bestPhoneVoice(){
+  var list = phoneVoiceList(), want = cfg.ttsVoiceId || '', i;
+  if(want){
+    for(i=0;i<list.length;i++){ if(list[i].voiceURI === want || list[i].name === want) return list[i]; }
+  }
+  for(i=0;i<list.length;i++){ if(phoneRank(list[i]) >= 0) return list[i]; }
+  return list[0] || null;
+}
+function phoneSay(text){
+  var el = $('voiceNote');
+  if(el) el.textContent = text;
+}
+/* Android remplit la liste des voix apres coup : on ecoute l'evenement. */
+function loadPhoneVoices(force){
+  try{
+    var list = speechSynthesis.getVoices() || [];
+    if(list.length){
+      phoneVoices = list;
+      try{ fillVoiceSelect(); }catch(e){}
+      return true;
+    }
+  }catch(e){}
+  if(force){ try{ fillVoiceSelect(); }catch(e){} }
+  return false;
+}
+if('speechSynthesis' in window){
+  try{
+    speechSynthesis.getVoices();
+    if(typeof speechSynthesis.addEventListener === 'function'){
+      speechSynthesis.addEventListener('voiceschanged', function(){ loadPhoneVoices(false); });
+    }else{
+      speechSynthesis.onvoiceschanged = function(){ loadPhoneVoices(false); };
+    }
+    loadPhoneVoices(false);
+  }catch(e0){}
+}
+/* Android ne remplit la liste qu'apres une premiere demande. Une phrase
+   muette la reveille, puis la liste arrive. */
+var phoneWarmed = false;
+function warmPhoneVoices(){
+  if(phoneWarmed || !('speechSynthesis' in window)) return;
+  phoneWarmed = true;
+  try{
+    loadPhoneVoices(false);
+    if(phoneVoiceList().length) return;
+    var u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0; u.lang = 'fr-FR'; u.rate = 2;
+    u.onend = function(){
+      try{ if(!voiceOut.busy && !voiceOut.q.length) speechSynthesis.cancel(); }catch(e){}
+      loadPhoneVoices(false);
+    };
+    speechSynthesis.speak(u);
+    try{ speechSynthesis.resume(); }catch(e){}
+  }catch(e){}
+}
+setTimeout(function(){ try{ warmPhoneVoices(); loadPhoneVoices(false); }catch(e){} }, 1200);
 function systemSpeak(text, onEnd){
   if(!('speechSynthesis' in window)){
-    try{ NLOG.warn('voix', 'voix du téléphone absente'); }catch(e){}
+    try{ NLOG.warn('voix', 'voix du telephone absente'); }catch(e){}
+    phoneSay('Ce téléphone n’a pas de moteur vocal.');
     if(onEnd) onEnd();
     return;
   }
+  var clean = cleanSpeakText(text);
+  if(!clean){ if(onEnd) onEnd(); return; }
+  var over = false;
+  function done(){ if(over) return; over = true; if(onEnd) onEnd(); }
   try{
-    var clean = cleanSpeakText(text);
-    if(!clean){ if(onEnd) onEnd(); return; }
-    try{ NLOG.info('voix', 'voix du téléphone'); }catch(e0){}
+    /* jamais deux lectures ensemble : la file en cours est jetee */
     speechSynthesis.cancel();
     var u = new SpeechSynthesisUtterance(clean);
-    /* Nova parle toujours français : un texte sans accent sortait en anglais
-       quand le téléphone est réglé dans une autre langue. */
-    u.lang = 'fr-FR';
-    u.rate = cfg.rate || 1; u.pitch = 1;
-    var voices = speechSynthesis.getVoices() || [], pick = null, fb = null;
-    for(var i=0;i<voices.length;i++){
-      var v = voices[i];
-      if(!/^fr/i.test(v.lang)) continue;
-      if(!fb) fb = v;
-      if(/google|natural|neural|premium|enhanced|network/i.test(v.name)){ pick = v; break; }
-    }
-    if(pick || fb){ try{ u.voice = pick || fb; }catch(e1){} }
-    if(onEnd){
-      u.onend = onEnd;
-      u.onerror = function(ev){
-        try{
-          var why = (ev && ev.error) || 'erreur';
-          if(/not-allowed|synthesis-failed|audio-busy|audio-hardware|language-unavailable|voice-unavailable|network|invalid/i.test(why)){
-            phoneVoiceFail = why;
-            try{ NLOG.warn('voix', 'voix du téléphone en échec (' + why + ')'); }catch(e){}
-            if(ttsEngine() === 'phone' && !cfg.ttsManual && cloudTtsReady()){
-              cfg.ttsEngine = 'online'; saveCfg();
-              if($('ttsEngineSel')) $('ttsEngineSel').value = 'online';
-            }
-          }
-        }catch(e){}
-        onEnd();
-      };
-    }
+    var v = bestPhoneVoice();
+    u.lang = v && v.lang ? v.lang : 'fr-FR';
+    if(v){ try{ u.voice = v; }catch(e){ } }
+    u.rate = Math.min(2, Math.max(0.5, Number(cfg.rate) || 1.3));
+    u.pitch = Math.min(2, Math.max(0.5, Number(cfg.pitch) || 1));
+    u.volume = 1;
+    u.onstart = function(){
+      try{ voiceOut.startedAt = Date.now(); }catch(e){}
+      try{ NLOG.info('voix', 'voix du telephone : ' + (v ? v.name : 'moteur du telephone')); }catch(e){}
+    };
+    u.onend = done;
+    u.onerror = function(ev){
+      var why = (ev && ev.error) || 'erreur';
+      phoneVoiceFail = why;
+      try{ NLOG.warn('voix', 'voix du telephone en echec (' + why + ')'); }catch(e){}
+      phoneSay('La voix du téléphone ne répond pas (' + why + '). Vérifiez le moteur vocal dans les réglages Android.');
+      if(!phoneVoiceWarned){
+        phoneVoiceWarned = true;
+        try{ toast('La voix du téléphone ne répond pas. Vérifiez le moteur vocal dans les réglages Android.'); }catch(e){}
+      }
+      done();
+    };
     speechSynthesis.speak(u);
-    /* marque le début : sans ça le journal disait « aucun son joué »
-       à chaque phrase lue par la voix du téléphone */
-    try{ voiceOut.startedAt = Date.now(); }catch(e){}
-    try{ speechSynthesis.resume(); }catch(e){}
-  }catch(e){ if(onEnd) onEnd(); }
+    /* certains moteurs Android restent en pause : on relance */
+    setTimeout(function(){ try{ if(speechSynthesis.paused) speechSynthesis.resume(); }catch(e){} }, 250);
+  }catch(e){
+    phoneSay('La voix du téléphone a échoué : ' + ((e && e.message) || 'erreur') + '.');
+    done();
+  }
 }
 try{ if('speechSynthesis' in window) speechSynthesis.getVoices(); }catch(e){}
+
 /* Le navigateur suspend la sortie audio quand la page passe en arrière-plan :
    un appui la relance, sinon la voix reste muette. */
 document.addEventListener('pointerdown', function(){
   if(audioCtx && audioCtx.state === 'suspended'){ try{ audioCtx.resume(); }catch(e){} }
 }, true);
 var ttsLastFormat = '';
-/* G2P français : lettres -> phonèmes IPA du tokenizer Kokoro.
-   Approche par règles + petit dictionnaire d'irréguliers. */
-var FR_IPA_V = 'aeiouyɑɔɛøœəɥ̃';
-var FR_RAW_V = 'aàâäeéèêëiîïoôöuùûüyÿœæ';
-function frHas(set, ch){ return ch !== '' && ch.length === 1 && set.indexOf(ch) >= 0; }
-function frIsVowel(ch){ return frHas(FR_RAW_V, ch); }
-function frIpaVowel(ch){ return frHas('aeiouyɑɔɛøœə', ch); }
-/* mots courants dont l'orthographe trompe les règles */
-var FR_WORDS = {
-  'le':'lə','je':'ʒə','me':'mə','te':'tə','se':'sə','ce':'sə','ne':'nə','de':'də','que':'kə','que':'kə',
-  'les':'le','des':'de','ses':'se','ces':'se','mes':'me','tes':'te','du':'dy','au':'o','aux':'o',
-  'est':'ɛ','et':'e','es':'ɛ','ai':'e','as':'a','a':'a','ont':'ɔ̃','suis':'sɥi','sommes':'sɔm',
-  'êtes':'ɛt','sont':'sɔ̃','somme':'sɔm','fais':'fɛ','fait':'fɛ','faut':'fo','vais':'vɛ','vas':'va',
-  'sept':'sɛt','huit':'ɥit','dix':'dis','six':'sis','mille':'mil','ville':'vil','fils':'fis',
-  'pays':'pei','monsieur':'məsjø','madame':'madam','femme':'fam','femmes':'fam','tout':'tu',
-  'cette':'sɛt','cet':'sɛt','cette':'sɛt','une':'yn','onze':'ɔ̃z','qui':'ki','que':'kə','quoi':'kwa',
-  'aujourd\'hui':'oʒuʁdɥi','aujourdhui':'oʒuʁdɥi','hui':'ɥi','c\'est':'sɛ','nest':'nɛ','plus':'ply',
-  'assez':'ase','c':'s','j':'ʒ','d':'d','l':'l','n':'n','m':'m','t':'t','s':'s','qu':'k','jusqu':'ʒysk','lorsqu':'lɔʁsk','puisqu':'pɥisk','quelqu':'kɛlk','aussi':'osi','très':'tʁɛ','trois':'tʁwa','moi':'mwa','toi':'twa','soit':'swa'
-};
-var FR_NASALS = { a:'ɑ̃', à:'ɑ̃', â:'ɑ̃', e:'ɑ̃', o:'ɔ̃', i:'ɛ̃', u:'œ̃', y:'ɛ̃' };
-function frStress(ph){
-  var nv = 0;
-  for(var q=0;q<ph.length;q++){ if(frIpaVowel(ph.charAt(q))) nv++; }
-  if(nv < 2) return ph;   /* pas d'accent sur une seule syllabe */
-  var last = -1;
-  for(var k=ph.length-1;k>=0;k--){
-    var ch = ph.charAt(k);
-    if(ch === 'ə' && k === ph.length-1) return ph;
-    if(frIpaVowel(ch)){ last = k; break; }
-  }
-  if(last <= 0) return ph;
-  var st = last;
-  while(st > 0 && 'jwɥ'.indexOf(ph.charAt(st-1)) >= 0) st--;
-  return ph.slice(0, st) + 'ˈ' + ph.slice(st);
-}
-function frWord(w){
-  var s = String(w || '').toLowerCase(), n = s.length, out = '', i = 0;
-  if(FR_WORDS[s]) return frStress(FR_WORDS[s]);
-  var apo = s.indexOf("'");
-  if(apo > 0){  /* l'homme, j'ai, qu'il */
-    var head = frWord(s.slice(0, apo)), rest = s.slice(apo + 1);
-    return head + (rest ? frWord(rest) : '');
-  }
-  function at(k){ return k >= 0 && k < n ? s.charAt(k) : ''; }
-  function isV(k){ return frIsVowel(at(k)); }
-  function isC(k){ var ch = at(k); return ch !== '' && !frIsVowel(ch) && ch !== '\'' && ch !== '-'; }
-  while(i < n){
-    var c = at(i), c1 = at(i+1), c2 = at(i+2), c3 = at(i+3), c4 = at(i+4);
-    /* consonnes doublées : une seule */
-    if(c === c1 && isC(i) && c !== 's' && c !== 'c' && c !== 'g'){
-      if(c === 'l' && c2 === 'e' && i + 2 >= n){ out += 'l'; i += 2; continue; }
-      s = s.slice(0, i) + s.slice(i+1); n = s.length; continue;
-    }
-    /* --- groupes vocaliques --- */
-    if(c === 'e' && c1 === 'a' && c2 === 'u'){ out += 'o'; i += 3; continue; }
-    if(c === 'œ' && c1 === 'u'){ out += 'ø'; i += 2; continue; }
-    if(c === 'a' && c1 === 'o' && c2 === 'u'){ out += 'au'; i += 3; continue; }
-    if(c === 'a' && c1 === 'u'){ out += 'o'; i += 2; continue; }
-    if(c === 'e' && (c1 === 'i' || c1 === 'y') && c2 === 'l' && c3 === 'l'){ out += 'ɛj'; i += 4; continue; }
-    if(c === 'e' && c1 === 'u'){
-      out += (at(i+2) === 'r' && i + 3 >= n) ? 'œ' : 'ø';
-      i += 2; continue;
-    }
-    if(c === 'o' && c1 === 'u' && c2 === 'i' && c3 === 'l' && c4 === 'l'){ out += 'uj'; i += 5; continue; }
-    if(c === 'o' && c1 === 'u'){ out += isV(i+2) ? 'w' : 'u'; i += 2; continue; }
-    if(c === 'o' && c1 === 'i'){ out += 'wa'; i += 2; continue; }
-    if(c === 'o' && c1 === 'y'){ out += 'waj'; i += 2; continue; }
-    if(c === 'u' && c1 === 'y'){ out += 'ɥij'; i += 2; continue; }
-    if(c === 'a' && c1 === 'i' && c2 === 'l' && !isV(i+3)){ out += 'aj'; i += 3; continue; }
-    if(c === 'e' && c1 === 'i' && c2 === 'l' && !isV(i+3)){ out += 'ɛj'; i += 3; continue; }
-    if(c === 'a' && c1 === 'i' && c2 !== 'n' && !(c2 === 'm' && 'bp'.indexOf(at(i+3)) >= 0)){ out += 'ɛ'; i += 2; continue; }
-    if(c === 'e' && c1 === 'i' && c2 !== 'n' && c2 !== 'm'){ out += 'ɛ'; i += 2; continue; }
-    if(c === 'a' && c1 === 'y'){ out += 'ɛj'; i += 2; continue; }
-    if(c === 'e' && c1 === 'y'){ out += 'ɛj'; i += 2; continue; }
-    /* --- nasales --- */
-    if(c === 'i' && c1 === 'e' && c2 === 'n'){ out += 'jɛ̃'; i += 3; continue; }
-    if(c === 'o' && c1 === 'i' && c2 === 'n'){ out += 'wɛ̃'; i += 3; continue; }
-    if((c === 'a' || c === 'e' || c === 'o') && c1 === 'i' && c2 === 'n'){ out += 'ɛ̃'; i += 3; continue; }
-    if((c === 'a' || c === 'e' || c === 'o') && c1 === 'i' && c2 === 'm' && 'bp'.indexOf(at(i+3)) >= 0){ out += 'ɛ̃'; i += 3; continue; }
-    if(FR_NASALS[c] && (c1 === 'n' || c1 === 'm') && !isV(i+2)){
-      if(c1 === 'm' && !(i + 2 >= n || 'bp'.indexOf(c2) >= 0)){ out += FR_NASALS[c]; i += 1; continue; }
-      out += FR_NASALS[c]; i += 2; continue;
-    }
-    /* --- groupes de consonnes --- */
-    if(c === 'c' && c1 === 'h'){ out += 'ʃ'; i += 2; continue; }
-    if(c === 's' && c1 === 'c' && 'eiy'.indexOf(c2) >= 0){ out += 's'; i += 2; continue; }
-    if(c === 'c' && c1 === 'c' && 'eiy'.indexOf(c2) >= 0){ out += 'ks'; i += 3; continue; }
-    if(c === 'p' && c1 === 'h'){ out += 'f'; i += 2; continue; }
-    if(c === 't' && c1 === 'h'){ out += 't'; i += 2; continue; }
-    if(c === 'g' && c1 === 'n'){ out += 'ɲ'; i += 2; continue; }
-    if(c === 'g' && c1 === 'u' && 'eiy'.indexOf(c2) >= 0){ out += 'ɡ'; i += 2; continue; }
-    if(c === 'q' && c1 === 'u'){ out += 'k'; i += 2; continue; }
-    if(c === 'h' && c1 === 'u' && isV(i+2)){ out += 'ɥ'; i += 2; continue; }
-    if(c === 'i' && c1 === 'l' && c2 === 'l'){ out += frIpaVowel(at(i-1)) ? 'j' : 'ij'; i += 3; continue; }
-    if(c === 't' && c1 === 'i' && c2 === 'o' && c3 === 'n'){ out += 'sj'; i += 2; continue; }
-    if(c === 's' && c1 === 's'){ out += 's'; i += 2; continue; }
-    if(c === 's' && frIpaVowel(at(i-1)) && frIpaVowel(at(i+1))){ out += 'z'; i++; continue; }
-    if(c === 's' && isV(i-1) && isV(i+1)){ out += 'z'; i++; continue; }
-    if(c === 'c' && 'eiy'.indexOf(c1) >= 0){ out += 's'; i++; continue; }
-    if(c === 'ç'){ out += 's'; i++; continue; }
-    if(c === 'c'){ out += 'k'; i++; continue; }
-    if(c === 'g' && 'eiy'.indexOf(c1) >= 0){ out += 'ʒ'; i++; continue; }
-    if(c === 'g' && c1 === 't' && i + 2 >= n){ i += 2; continue; }
-    if(c === 'g'){ out += 'ɡ'; i++; continue; }
-    if(c === 'x'){
-      if(i === n - 1){ i++; continue; }
-      if(isC(i+1) || isV(i-1)){ out += 's'; i++; continue; }
-      if(i === 0){ out += 'ɡz'; i++; continue; }
-      out += 'ks'; i++; continue;
-    }
-    if(c === 'h'){ i++; continue; }
-    if(c === 'y'){
-      out += (i === 0 || isV(i-1) || isV(i+1)) ? 'j' : 'i'; i++; continue;
-    }
-    if(c === 'é'){ out += 'e'; i++; continue; }
-    if(c === 'è' || c === 'ê' || c === 'ë'){ out += 'ɛ'; i++; continue; }
-    if(c === 'à' || c === 'â'){ out += 'a'; i++; continue; }
-    if(c === 'î' || c === 'ï'){ out += 'i'; i++; continue; }
-    if(c === 'ô'){ out += 'o'; i++; continue; }
-    if(c === 'ù' || c === 'û' || c === 'ü'){ out += 'y'; i++; continue; }
-    if(c === 'œ'){ out += 'œ'; i++; continue; }
-    if(c === 'æ'){ out += 'e'; i++; continue; }
-    if(c === 'e' && c1 === 'r' && i + 2 >= n){ out += 'e'; i += 2; continue; }
-    if(c === 'e' && c1 === 'z' && i + 2 >= n){ out += 'e'; i += 2; continue; }
-    if(c === 'e'){ out += (isC(i+1) && (at(i+2) === '' || isC(i+2))) ? 'ɛ' : 'ə'; i++; continue; }
-    if(c === 'o'){ out += (isC(i+1) && c1 !== 'z' && (at(i+2) === '' || isC(i+2))) ? 'ɔ' : 'o'; i++; continue; }
-    if(c === 'r'){ out += 'ʁ'; i++; continue; }
-    if(c === 'j'){ out += 'ʒ'; i++; continue; }
-    if(c === 'a'){ out += 'a'; i++; continue; }
-    if(c === 'u'){ out += 'y'; i++; continue; }
-    if(c === 'i'){ out += 'i'; i++; continue; }
-    if(c === 'w'){ out += 'w'; i++; continue; }
-    if('bdfklmnpstvz'.indexOf(c) >= 0){ out += c; i++; continue; }
-    i++;
-  }
-  /* le -ent des verbes ne s'entend pas */
-  if(/ent$/.test(s) && out.length > 3 && out.charAt(out.length-1) === 't') out = out.slice(0, -1);
-  /* e caduc final : « porte » -> pɔʁt ; les mots outils sont dans FR_WORDS */
-  if(/e$/.test(s) && out.charAt(out.length-1) === 'ə') out = out.slice(0, -1) || 'ə';
-  /* consonnes finales muettes */
-  if(/[tdxz]$/.test(s)) out = out.replace(/[tdxz]$/, '');
-  if(/s$/.test(s) && !/ss$/.test(s)) out = out.replace(/s$/, '');
-  if(/p$/.test(s) && out.length > 2) out = out.replace(/p$/, '');
-  if(/x$/.test(s)) out = out.replace(/ks$/, '');
-  return frStress(out);
-}
-/* nombres -> mots français */
-function frUnder100(x){
-  var u = ['zéro','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize','dix-sept','dix-huit','dix-neuf'];
-  var d = ['', '', 'vingt','trente','quarante','cinquante','soixante','soixante','quatre-vingt','quatre-vingt'];
-  if(x < 20) return u[x];
-  var t = Math.floor(x / 10), r = x % 10;
-  if(t === 7) return 'soixante-' + u[10 + r];
-  if(t === 9) return 'quatre-vingt-' + u[10 + r];
-  var base = d[t];
-  if(r === 0) return base + (t === 8 ? 's' : '');
-  if(r === 1 && t !== 8) return base + '-et-un';
-  return base + '-' + u[r];
-}
-function frNumberWords(x){
-  if(x === 0) return 'zéro';
-  var parts = [], units = [[1000000,'million'],[1000,'mille'],[100,'cent']];
-  for(var i=0;i<units.length;i++){
-    var v = units[i][0], name = units[i][1];
-    var q = Math.floor(x / v); x = x % v;
-    if(q === 0) continue;
-    if(name === 'cent' && q === 1){ parts.push('cent'); continue; }
-    if(name === 'mille' && q === 1){ parts.push('mille'); continue; }
-    parts.push(frNumberWords(q) + ' ' + name + (q > 1 && name !== 'mille' ? 's' : ''));
-  }
-  if(x > 0) parts.push(frUnder100(x));
-  return parts.join(' ');
-}
-function frNumbers(text){
-  return String(text).replace(/\d+/g, function(d){
-    var v = parseInt(d, 10);
-    if(!isFinite(v) || d.length > 9) return d.split('').map(function(c){ return frNumberWords(parseInt(c,10)); }).join(' ');
-    return frNumberWords(v);
-  });
-}
-/* texte -> phonèmes prêts pour Kokoro */
-function frG2P(text){
-  var t = String(text || '').toLowerCase().replace(/[’‘`´]/g, "'");
-  t = frNumbers(t);
-  var toks = t.match(/[a-zà-ÿœæ]+(?:['’-][a-zà-ÿœæ]+)*|[.,!?;:…—"“”()]/g) || [];
-  var parts = [], prevWord = '', out = [];
-  for(var i=0;i<toks.length;i++){
-    var tok = toks[i];
-    if(/^[.,!?;:…—"“”()]$/.test(tok)){
-      if(parts.length) parts[parts.length-1] += tok;
-      prevWord = '';   /* pas de liaison après une ponctuation */
-      continue;
-    }
-    var pieces = tok.replace(/'/g, "'").split('-').map(function(w){ return frWord(w); });
-    var ph = pieces.join('');
-    /* liaison : « les amis » -> lezami ; « un arbre » -> œ̃narʁbʁ */
-    if(prevWord && (/[sx]$/.test(prevWord) || prevWord === 'un' || prevWord === 'des') && /^[aeiouyéèɑɔɛøœɥ]/.test(ph)){
-      ph = (/^[aeiouyéèɑɔɛøœɥ]/.test(ph) ? 'z' : '') + ph;
-    }
-    parts.push(ph);
-    prevWord = tok.split('-')[tok.split('-').length - 1];
-  }
-  var joined = parts.join(' ');
-  joined = joined.replace(/([.,!?;:…])\s+/g, '$1 ');
-  return joined.replace(/\s+/g, ' ').trim();
-}
-
-/* ============================================================
-   Voix locale KokoroTTS (ONNX) — tourne dans un worker séparé.
-   Le worker télécharge, met en cache et fait l'inférence : l'écran
-   ne se bloque jamais, et un plantage du moteur ne tue pas l'appli.
-   ============================================================ */
-var KOK = {
-  repo:'https://huggingface.co/Nyxie-AI/KokoroTTS/resolve/main/',
-  model:'model.onnx', tok:'tokenizer.json',
-  ort:'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/',
-  cache:'nova-kokoro-v2', sr:24000, mb:93
-};
-var kok = { state:'idle', err:'', pct:0, worker:null, pending:{}, seq:0, abort:0,
-            loading:null, idle:null, booted:false, told:false };
-
-function kokNote(text, pct){
-  var n = $('kokNote'), bar = $('kokBar');
-  if(n && typeof text === 'string') n.textContent = text;
-  if(bar){
-    var on = typeof pct === 'number' && pct >= 0 && pct < 100;
-    bar.hidden = !on;
-    var fill = bar.firstElementChild;
-    if(fill && on) fill.style.width = Math.max(2, Math.min(100, pct)) + '%';
-  }
-  if(typeof pct === 'number' && pct >= 0) kok.pct = pct;
-}
-function kokLabel(){
-  if(kok.state === 'ready') return 'Voix locale prête.';
-  if(kok.state === 'loading') return 'Chargement de la voix… ' + Math.round(kok.pct) + ' %';
-  if(kok.state === 'error') return 'Voix locale indisponible : ' + kok.err + '. Nova lit avec la voix du téléphone.';
-  return 'Voix locale en attente de chargement.';
-}
-/* Le modèle reste en mémoire tant que l'appli sert : le recharger coûte
-   une à deux minutes sur un téléphone lent. */
-function kokTouch(){
-  if(kok.idle){ clearTimeout(kok.idle); kok.idle = null; }
-  if(document.hidden) return;
-  kok.idle = setTimeout(function(){ kokRelease(true); }, 30 * 60 * 1000);
-}
-document.addEventListener('visibilitychange', function(){
-  if(document.hidden){
-    if(kok.idle){ clearTimeout(kok.idle); kok.idle = null; }
-    if(kok.state === 'ready') kok.idle = setTimeout(function(){ kokRelease(true); }, 10 * 60 * 1000);
-  } else if(kok.state === 'ready') kokTouch();
-});
-/* ---------- worker ---------- */
-function kokFail(msg){
-  kok.state = 'error';
-  kok.err = String(msg || 'erreur').slice(0, 120);
-  var p = kok.pending;
-  kok.pending = {};
-  for(var id in p){ try{ p[id].reject(new Error(kok.err)); }catch(e){} }
-  try{ if(kok.worker) kok.worker.terminate(); }catch(e){}
-  kok.worker = null; kok.loading = null;
-  kokNote('Voix locale indisponible : ' + kok.err + '. Nova lit avec la voix du téléphone.', -1);
-}
-function kokMsg(m){
-  if(!m || !m.type) return;
-  if(m.type === 'progress'){
-    if(!kok.told && m.text && m.text.indexOf('Téléchargement') === 0){
-      kok.told = true;
-      toast('Premier chargement de la voix : ' + KOK.mb + ' Mo depuis Hugging Face.');
-    }
-    if(kok.state === 'loading') kokNote(m.text || 'Préparation…', typeof m.pct === 'number' ? m.pct : -1);
-    /* Un téléchargement lent ne doit pas être coupé par le délai d'attente :
-       chaque nouvelle progression repousse la limite. */
-    for(var pid in kok.pending){ if(kok.pending[pid] && kok.pending[pid].bump) kok.pending[pid].bump(); }
-    return;
-  }
-  if(m.type === 'error'){
-    var p = kok.pending[m.id];
-    if(p){ delete kok.pending[m.id]; try{ p.reject(new Error(m.message || 'erreur vocale')); }catch(e){} }
-    return;
-  }
-  var q = kok.pending[m.id];
-  if(!q) return;
-  delete kok.pending[m.id];
-  try{ q.resolve(m); }catch(e){}
-}
-function kokWorker(){
-  if(kok.worker) return kok.worker;
-  var src = '';
-  try{
-    var el = document.getElementById('kokWorkerSrc');
-    src = el ? el.textContent : '';
-  }catch(e){ src = ''; }
-  if(!src) throw new Error('code du moteur vocal absent');
-  if(typeof Worker === 'undefined') throw new Error('ce téléphone ne gère pas les workers');
-  var url = URL.createObjectURL(new Blob([src], { type:'text/javascript' }));
-  var w = new Worker(url);
-  w.onmessage = function(ev){ kokMsg(ev.data); };
-  w.onerror = function(ev){
-    var msg = (ev && ev.message) || 'le moteur vocal a planté';
-    try{ if(ev && ev.preventDefault) ev.preventDefault(); }catch(e){}
-    kokFail(msg);
-  };
-  w.onmessageerror = function(){ kokFail('message vocal illisible'); };
-  kok.worker = w;
-  return w;
-}
-function kokAsk(type, data, ms){
-  var w;
-  try{ w = kokWorker(); }
-  catch(e){ kokFail(e.message); return Promise.reject(new Error(kok.err)); }
-  var id = ++kok.seq;
-  return new Promise(function(res, rej){
-    var timer = null;
-    function arm(){
-      if(timer) clearTimeout(timer);
-      timer = setTimeout(function(){
-        if(!kok.pending[id]) return;
-        delete kok.pending[id];
-        rej(new Error('le moteur vocal ne répond pas'));
-      }, ms || 180000);
-    }
-    arm();
-    kok.pending[id] = {
-      resolve:function(v){ clearTimeout(timer); res(v); },
-      reject:function(e){ clearTimeout(timer); rej(e); },
-      bump:arm
-    };
-    var msg = { id:id, type:type };
-    if(data) for(var k in data){ if(Object.prototype.hasOwnProperty.call(data, k)) msg[k] = data[k]; }
-    try{ w.postMessage(msg); }
-    catch(e){ delete kok.pending[id]; clearTimeout(timer); rej(e); }
-  });
-}
-/* ---------- cycle de vie ---------- */
-function kokInit(){
-  if(kok.state === 'ready') return Promise.resolve(kok);
-  if(kok.loading) return kok.loading;
-  kok.state = 'loading'; kok.err = ''; kok.pct = 0;
-  kokNote('Préparation de la voix locale…', 1);
-  kok.loading = kokAsk('init', {}, 120000).then(function(){
-    kok.state = 'ready'; kok.pct = 100;
-    kokNote('Voix locale prête.', 100);
-    kokTouch();
-    return kok;
-  }, function(e){
-    var msg = (e && e.message) || 'erreur';
-    /* libération volontaire du moteur : ce n'est pas une panne */
-    if(/annul/i.test(msg)){ kok.loading = null; throw e; }
-    kok.state = 'error';
-    kok.err = msg;
-    kok.loading = null;
-    /* Le worker garde la mémoire du modèle raté. On le ferme : la prochaine
-       tentative part d'un tas WebAssembly neuf. */
-    try{ if(kok.worker) kok.worker.terminate(); }catch(e2){}
-    kok.worker = null; kok.pending = {};
-    kok.retryAt = Date.now() + 15000;
-    if(/mémoire|allocat|session/i.test(kok.err)) kok.oomFails = (kok.oomFails || 0) + 1;
-    /* Deux refus de mémoire : on passe à la voix du téléphone, s'il en a une. */
-    if(kok.oomFails >= 2 && cfg.ttsEngine !== 'phone'){
-      var hasFr = false;
-      try{ hasFr = (speechSynthesis.getVoices() || []).some(function(v){ return /^fr/i.test(v.lang); }); }catch(e4){}
-      if(hasFr){
-        cfg.ttsEngine = 'phone'; saveCfg();
-        try{ toast('Mémoire juste : Nova passe à la voix du téléphone.'); }catch(e5){}
-        try{ NLOG.warn('voix', 'Bascule sur la voix du téléphone après deux échecs mémoire'); }catch(e6){}
-      }
-    }
-    try{ NLOG.warn('voix', 'Modèle vocal refusé : ' + kok.err); }catch(e3){}
-    kokNote('Voix locale indisponible : ' + kok.err + '. Nova lit avec la voix du téléphone.', -1);
-    throw e;
-  });
-  return kok.loading;
-}
-function kokRelease(quiet){
-  try{ if(kok.worker) kok.worker.terminate(); }catch(e){}
-  var p = kok.pending; kok.pending = {};
-  /* une demande en cours doit se terminer : sinon elle attend pour toujours */
-  for(var id in p){ try{ p[id].reject(new Error('annulé')); }catch(e){} }
-  kok.worker = null; kok.loading = null;
-  if(kok.state !== 'error') kok.state = 'idle';
-  if(kok.idle){ clearTimeout(kok.idle); kok.idle = null; }
-  if(!quiet) kokNote('Mémoire vocale libérée. La voix se recharge au prochain message.', 0);
-}
-async function kokClear(){
-  kokRelease(true);
-  try{
-    if(window.caches && caches.delete) await caches.delete(KOK.cache);
-    kokNote('Cache vocal vidé. Le prochain message re-télécharge ' + KOK.mb + ' Mo.', 0);
-    toast('Cache vocal vidé.');
-  }catch(e){ toast('Cache vocal : ' + ((e && e.message) || 'erreur')); }
-}
-/* Le modèle se charge au démarrage : la première lecture est instantanée. */
-function kokPreloadAllowed(){
-  if(cfg && cfg.kokPreload === false) return false;
-  if(ttsEngine() !== 'kokoro') return false;
-  /* pas de voix choisie = pas de modèle en mémoire (93 Mo économisés) */
-  if(!wantVoice()) return false;
-  var mem = navigator.deviceMemory;
-  if(typeof mem === 'number' && mem > 0 && mem < 4) return false;   // téléphone trop juste : chargement à la demande
-  return true;
-}
-function kokPreload(){
-  if(kok.booted) return;
-  kok.booted = true;
-  if(!kokPreloadAllowed()) return;
-  setTimeout(function(){
-    if(document.hidden) return;
-    /* on laisse l'appli finir de charger : la mémoire est plus libre */
-    kokInit().catch(function(e){ if(!/annul/i.test(String((e && e.message) || ''))) logError('voix au démarrage', e); });
-  }, 12000);
-}
-/* ---------- synthèse ---------- */
-function kokPiece(ph, max){
-  var out = [], cur = '', words = String(ph || '').split(' ');
-  for(var i=0;i<words.length;i++){
-    var w = words[i];
-    if(cur && (cur.length + w.length + 1) > max){ out.push(cur); cur = w; }
-    else cur = cur ? cur + ' ' + w : w;
-  }
-  if(cur) out.push(cur);
-  return out;
-}
-function kokWav(samples){
-  var n = samples.length, rate = KOK.sr;
-  var buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
-  function str(off, s){ for(var i=0;i<s.length;i++) v.setUint8(off + i, s.charCodeAt(i)); }
-  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
-  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, 'data'); v.setUint32(40, n * 2, true);
-  for(var i=0;i<n;i++){
-    var s = samples[i];
-    if(s > 1) s = 1; else if(s < -1) s = -1;
-    v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-  }
-  return new Blob([buf], { type:'audio/wav' });
-}
-async function kokoroBlob(text){
-  var clean = cleanSpeakText(text);
-  if(!clean) throw new Error('texte vide');
-  if(kok.state === 'error') throw new Error(kok.err || 'voix locale indisponible');
-  var my = kok.abort, t0 = Date.now();
-  var ph = frG2P(clean);
-  if(!ph) throw new Error('rien à lire');
-  var pieces = kokPiece(ph, 400);
-  var total = 0, parts = [], i, work = 0;
-  var voice = (cfg && cfg.kvoice) || 'ff_siwis';
-  var speed = (cfg && cfg.rate) || 1;
-  for(i=0;i<pieces.length;i++){
-    if(my !== kok.abort) throw new Error('lecture arrêtée');
-    var res = await kokAsk('speak', { phonemes:pieces[i], voice:voice, speed:speed }, 300000);
-    if(my !== kok.abort) throw new Error('lecture arrêtée');
-    if(res && typeof res.ms === 'number') work += res.ms;
-    if(!res || !res.samples || !res.samples.byteLength) continue;
-    var f = new Float32Array(res.samples);
-    parts.push(f); total += f.length;
-  }
-  if(!total) throw new Error('aucun son produit');
-  var all = new Float32Array(total), off = 0;
-  for(i=0;i<parts.length;i++){ all.set(parts[i], off); off += parts[i].length; }
-  parts = null;
-  kokTouch();
-  var wall = (Date.now() - t0) / 1000, audio = total / KOK.sr;
-  ttsLastFormat = 'Kokoro · ' + audio.toFixed(1) + ' s en ' + (Math.round(wall * 10) / 10) + ' s';
-  try{ NLOG.info('voix', 'synthèse ' + (Math.round(wall * 10) / 10) + ' s (calcul ' + (Math.round(work / 100) / 10) + ' s) pour ' + audio.toFixed(1) + ' s de son'); }catch(e){}
-  /* Le temps de calcul seul dit la vitesse du téléphone, sans le chargement
-     du modèle : c'est cette vitesse qui décide de garder Kokoro ou pas. */
-  if(!kok.speedChecked && audio >= 0.8 && work > 500){
-    kok.speedChecked = true;
-    kok.rtf = (work / 1000) / audio;
-    if(kok.rtf >= 4) kokToPhone(String(Math.round(kok.rtf)));
-  }
-  return kokWav(all);
-}
-function ttsEngine(){ return (cfg && cfg.ttsEngine) || 'kokoro'; }
-/* ---------- voix en ligne (rapide) ----------
-   Kokoro demande 30 à 90 s par phrase sur un petit téléphone. La voix en
-   ligne répond en une à deux secondes avec la clé Google ou OpenAI déjà
-   enregistrée dans l'appli. */
+function ttsEngine(){ return (cfg && cfg.ttsEngine) === 'online' ? 'online' : 'phone'; }
+/* ---------- voix en ligne (option) ----------
+   La voix du téléphone reste le mode normal. Ce mode sert aux téléphones
+   sans moteur vocal : il répond en une à deux secondes avec la clé Google
+   ou OpenAI déjà enregistrée dans l'appli. */
 function cloudTtsSpec(){
   function k(id){ return (cfg.savedKeys && cfg.savedKeys[id]) || (cfg.service === id ? (cfg.key || '') : '') || ''; }
   var g = k('google'); if(g) return { id:'google', key:g };
@@ -3461,141 +2855,36 @@ async function cloudTtsBlob(text){
   try{ NLOG.info('voix', 'voix en ligne ' + (Math.round((Date.now() - t0) / 100) / 10) + ' s'); }catch(e){}
   return blob;
 }
-/* Un téléphone sans moteur vocal n'a aucune voix à offrir : on prend la voix
-   en ligne tout de suite, sans attendre. */
+/* Un telephone sans moteur vocal n'a aucune voix : on le dit clairement. */
 function autoPickEngine(){
   if(cfg.ttsManual) return false;
   var hasSynth = false;
   try{ hasSynth = ('speechSynthesis' in window); }catch(e){}
   if(hasSynth) return false;
-  var es = $('ttsEngineSel');
-  if(cloudTtsReady()){
-    if(ttsEngine() === 'online') return false;
-    cfg.ttsEngine = 'online';
-    saveCfg();
-    if(es) es.value = 'online';
-    try{ kokNote('Voix en ligne : ce téléphone n’a pas de voix.', -1); }catch(e){}
-    try{ NLOG.info('voix', 'Téléphone sans voix : lecture par ' + cloudTtsName()); }catch(e){}
-    return true;
-  }
-  /* ni voix locale ou en ligne : on revient à Kokoro au lieu de rester muet */
-  if(ttsEngine() === 'phone'){
-    cfg.ttsEngine = 'kokoro';
-    saveCfg();
-    if(es) es.value = 'kokoro';
-    try{ kokNote('Ce téléphone n’a pas de voix : retour à Kokoro.', -1); }catch(e){}
-  }
-  return false;
+  cfg.ttsEngine = 'online';
+  saveCfg();
+  if($('ttsEngineSel')) $('ttsEngineSel').value = 'online';
+  phoneSay('Ce téléphone n’a pas de moteur vocal : Nova lit avec la voix en ligne.');
+  try{ NLOG.warn('voix', 'Telephone sans voix : lecture en ligne'); }catch(e){}
+  return true;
 }
 setTimeout(autoPickEngine, 4000);
-/* Le téléphone sait parler dès que le navigateur donne la voix du système.
-   Sur Android, la liste des voix revient souvent vide alors que la voix
-   marche : une liste vide ne veut donc pas dire « pas de voix ». */
-var phoneVoiceFail = '';
 function anyPhoneVoice(){
   try{ return ('speechSynthesis' in window) && !phoneVoiceFail; }catch(e){ return false; }
 }
-function phoneVoiceCount(){ try{ return (speechSynthesis.getVoices() || []).length; }catch(e){ return 0; } }
-/* Android ne charge la liste des voix qu'après une première demande.
-   Sans ça, la liste reste vide et Nova ne peut pas passer à la voix du téléphone. */
-function warmPhoneVoices(){
-  try{
-    if(!('speechSynthesis' in window) || phoneVoiceFail) return;
-    if(phoneVoiceCount()) return;
-    var tries = 0;
-    function once(){
-      tries++;
-      /* la voix qui parle ne doit pas recevoir un essai muet par-dessus */
-      try{ if(voiceOut.busy || voiceOut.q.length) return; }catch(e){}
-      try{
-        var u = new SpeechSynthesisUtterance('Voix prête.');
-        u.volume = 0; u.lang = 'fr-FR'; u.rate = 2;
-        u.onend = function(){ try{ speechSynthesis.cancel(); }catch(e){} };
-        speechSynthesis.speak(u);
-        try{ speechSynthesis.resume(); }catch(e){}
-      }catch(e){}
-      if(tries < 4 && !phoneVoiceCount()) setTimeout(once, 1500);
-    }
-    once();
-  }catch(e){}
-}
-setTimeout(warmPhoneVoices, 2500);
-/* Une voix française du téléphone, s'il y en a une. */
-function frPhoneVoice(askLater){
-  try{
-    var vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-    for(var i=0;i<vs.length;i++){ if(/^fr/i.test(vs[i].lang || '')) return vs[i]; }
-    if(askLater && !vs.length){
-      try{
-        speechSynthesis.addEventListener('voiceschanged', function once(){
-          speechSynthesis.removeEventListener('voiceschanged', once);
-          if(frPhoneVoice(false)) kokToPhone(kok.slowWhy || '?');
-        });
-      }catch(e){}
-    }
-  }catch(e){}
-  return null;
-}
-/* Kokoro ne calcule qu'un fil : sur un petit téléphone, une phrase met
-   une à deux minutes. La voix du téléphone, elle, sort tout de suite. */
-function kokToPhone(why){
-  if(cfg.ttsManual) return false;
-  kok.slowWhy = why;
-  var v = frPhoneVoice(true);
-  var list = phoneVoiceCount();
-  var has = false;
-  try{ has = ('speechSynthesis' in window) && !phoneVoiceFail; }catch(e){}
-  var es = $('ttsEngineSel');
-  if(has && ttsEngine() !== 'phone'){
-    cfg.ttsEngine = 'phone';
-    saveCfg();
-    if(es) es.value = 'phone';
-    try{ kokNote('Voix du téléphone : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
-    try{ toast('Voix du téléphone choisie : elle parle tout de suite.'); }catch(e){}
-    try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix du téléphone' + (v ? ' ' + v.name : '') + ', ' + (list ? list + ' voix' : 'liste masquée par le navigateur')); }catch(e){}
-    kokRelease(true);
-    return true;
-  }
-  /* aucune voix sur l'appareil : la voix en ligne est le seul moyen d'entendre
-     quelque chose tout de suite */
-  if(cloudTtsReady() && ttsEngine() !== 'online'){
-    cfg.ttsEngine = 'online';
-    saveCfg();
-    if(es) es.value = 'online';
-    try{ kokNote('Voix en ligne : Kokoro est trop lent sur cet appareil.', -1); }catch(e){}
-    try{ toast('Voix en ligne activée : elle répond tout de suite.'); }catch(e){}
-    try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') : voix en ligne ' + cloudTtsName()); }catch(e){}
-    kokRelease(true);
-    return true;
-  }
-  try{ NLOG.warn('voix', 'Kokoro trop lent (×' + why + ') et aucune voix de secours'); }catch(e){}
-  return false;
-}
 async function fetchTtsBlob(text){
-  if(ttsEngine() === 'phone') throw new Error('voix du téléphone choisie');
-  if(ttsEngine() === 'online'){
-    try{ return await cloudTtsBlob(text); }
-    catch(e){
-      voiceLastError = (e && e.message) || 'voix en ligne indisponible';
-      try{ NLOG.warn('voix', 'voix en ligne ratée : ' + voiceLastError); }catch(e2){}
-      /* quota refusé : inutile de redemander la même chose à chaque phrase */
-      if(/\b429\b|quota|resource_exhausted|exceeded|too many requests/i.test(voiceLastError)){
-        cloudQuotaOut(voiceLastError.slice(0, 60));
-        /* la voix du téléphone est gratuite : on la prend tout de suite */
-        if(!cfg.ttsManual && anyPhoneVoice()){
-          cfg.ttsEngine = 'phone'; saveCfg();
-          if($('ttsEngineSel')) $('ttsEngineSel').value = 'phone';
-          try{ NLOG.warn('voix', 'quota voix en ligne : Nova passe à la voix du téléphone'); }catch(e3){}
-          return null;
-        }
-      }
-      /* secours : le modèle local, lent mais présent */
-      return kokoroBlob(text);
+  if(ttsEngine() !== 'online') throw new Error('voix du telephone choisie');
+  try{ return await cloudTtsBlob(text); }
+  catch(e){
+    voiceLastError = (e && e.message) || 'voix en ligne indisponible';
+    try{ NLOG.warn('voix', 'voix en ligne ratee : ' + voiceLastError); }catch(e2){}
+    /* quota refuse : inutile de redemander la meme chose a chaque phrase */
+    if(/\b429\b|quota|resource_exhausted|exceeded|too many requests/i.test(voiceLastError)){
+      cloudQuotaOut(voiceLastError.slice(0, 60));
     }
+    return null;   /* la voix du telephone prend le relais */
   }
-  return kokoroBlob(text);
 }
-
 /* ---------- voix : file d'attente de phrases ---------- */
 /* Chaque phrase part vers le fournisseur dès qu'elle est complète, et la
    phrase suivante est préparée pendant que la précédente se joue. */
@@ -3671,8 +2960,6 @@ function voiceStop(){
   voiceOut.cur = null;
   try{ if(voiceOut.url){ URL.revokeObjectURL(voiceOut.url); voiceOut.url = null; } }catch(e){}
   try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
-  kok.abort++;   // une synthèse en cours jette son résultat
-  kokCancel();   // et le calcul en file ne démarre pas
   /* les sons déjà calculés restent en cache : une même phrase ne se calcule
      pas deux fois (c'était 2 × 35 s pour un seul clic) */
   voiceOut.busy = false;
@@ -3680,10 +2967,6 @@ function voiceStop(){
 }
 function stopTts(){ voiceStop(); }
 function sleepMs(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-function kokCancel(){
-  if(!kok.worker) return;
-  try{ kokAsk('cancel', {}, 4000).catch(function(){}); }catch(e){}
-}
 async function ttsTry(text, n){
   for(var i=0;i<n;i++){
     try{
@@ -3715,9 +2998,68 @@ function ttsGet(text){
   }
   return p;
 }
+function playBlob(blob, text, token, advance, guard){
+  function elementPlay(){
+    try{
+      var a = audioElement();
+      if(!a){ systemSpeak(text, advance); return; }
+      try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
+      voiceOut.url = URL.createObjectURL(blob);
+      voiceOut.cur = a;
+      a.onended = advance;
+      a.onerror = function(){
+        voiceLastError = 'le fichier audio est refusé';
+        try{ NLOG.warn('voix', 'element audio refuse'); }catch(e){}
+        systemSpeak(text, advance);
+      };
+      a.src = voiceOut.url;
+      var p = a.play();
+      if(p && p.then) p.then(function(){
+        try{ NLOG.info('voix', 'audio par element'); }catch(e){}
+      }, function(e){
+        voiceLastError = 'lecture bloquee par le telephone';
+        try{ NLOG.warn('voix', 'element bloque : ' + ((e && e.name) || 'inconnu')); }catch(e2){}
+        systemSpeak(text, advance);
+      });
+      voiceOut.startedAt = Date.now();
+      guard(Math.min(30000, 3000 + text.length * 130));
+    }catch(e){
+      voiceLastError = (e && e.message) || 'lecture impossible';
+      try{ NLOG.warn('voix', 'lecture impossible : ' + voiceLastError); }catch(e2){}
+      systemSpeak(text, advance);
+    }
+  }
+  var ctx = getCtx();
+  if(!ctx || typeof blob.arrayBuffer !== 'function'){ elementPlay(); return; }
+  blob.arrayBuffer().then(function(ab){
+    function run(buf){
+      try{
+        var src = ctx.createBufferSource();
+        src.buffer = buf;
+        var g = ctx.createGain();
+        src.connect(g); g.connect(ctx.destination);
+        var t0 = ctx.currentTime + 0.02, dur = buf.duration || 0;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(1, t0 + 0.025);
+        if(dur > 0.1){
+          g.gain.setValueAtTime(1, t0 + dur - 0.045);
+          g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+        }
+        src.onended = advance;
+        voiceOut.node = src; voiceOut.gain = g; voiceOut.startedAt = Date.now();
+        src.start(t0);
+        try{ NLOG.info('voix', 'audio direct ' + Math.round(dur * 10) / 10 + ' s'); }catch(e){}
+        guard(Math.min(30000, dur * 1000 + 800));
+      }catch(e){ elementPlay(); }
+    }
+    if(ctx.state !== 'running'){ elementPlay(); return; }
+    try{ ctx.decodeAudioData(ab, run, function(){ elementPlay(); }); }
+    catch(e){ elementPlay(); }
+  }, function(){ elementPlay(); });
+}
 function voiceNext(){
   if(voiceOut.stopped){
-    try{ NLOG.warn('voix', 'file arrêtée avant lecture'); }catch(e){}
+    try{ NLOG.warn('voix', 'file arretee avant lecture'); }catch(e){}
     return;
   }
   if(!voiceOut.q.length){
@@ -3729,149 +3071,49 @@ function voiceNext(){
   var text = voiceOut.q.shift();
   voiceOut.startedAt = 0;
   ttsLastText = text;
-  var token = ++voiceToken;
-  var done = false;
+  var token = ++voiceToken, done = false;
   function advance(){
     if(done) return;
     done = true;
-    if(fbTimer){ clearTimeout(fbTimer); fbTimer = null; }
-    if(!voiceOut.startedAt && !voiceOut.stopped && token === voiceToken){ try{ NLOG.warn('voix', 'aucun son joué pour une phrase'); }catch(e){} }
+    if(!voiceOut.startedAt && !voiceOut.stopped && token === voiceToken){
+      try{ NLOG.warn('voix', 'aucun son joue pour une phrase'); }catch(e){}
+    }
     if(voiceOut.timer){ clearTimeout(voiceOut.timer); voiceOut.timer = null; }
     voiceOut.node = null; voiceOut.gain = null; voiceOut.cur = null;
     if(voiceOut.stopped || token !== voiceToken) return;
     voiceNext();
   }
-  var fellBack = false, fbTimer = null;
   function guard(ms){
     if(voiceOut.timer) clearTimeout(voiceOut.timer);
-    voiceOut.timer = setTimeout(advance, ms || 12000);
+    voiceOut.timer = setTimeout(advance, ms);
   }
-  /* moteur « voix du téléphone » : pas de synthèse, donc aucune erreur */
+  /* Voix du telephone : la phrase part tout de suite. Le garde-fou evite
+     qu'un moteur muet bloque la file pour toujours. */
   if(ttsEngine() === 'phone'){
     systemSpeak(text, advance);
-    guard(Math.min(25000, 1400 + text.length * 110));
+    guard(Math.min(30000, 3000 + text.length * 130));
     return;
   }
-  /* La phrase suivante ne part qu'à la fin de celle-ci : une synthèse en
-     avance bloque le clic suivant derrière trente secondes de calcul. */
-  /* Un téléphone lent peut mettre 30 à 60 s pour une phrase. Couper à 30 s
-     jetait le son déjà prêt : c'était la cause des lectures manquées. */
-  guard(kok.state === 'ready' ? 120000 : 180000);
-  /* Sur un téléphone lent, la voix locale met une minute. Au-delà de 15 s
-     sans son, Nova lit avec la voix du téléphone : un son simple tout de
-     suite vaut mieux qu'un long silence. */
-  function fallbackNow(){
-    if(done || fellBack || voiceOut.stopped || token !== voiceToken) return;
-    fellBack = true;
-    if(anyPhoneVoice()){
-      try{ NLOG.warn('voix', 'voix locale trop lente : voix du téléphone'); }catch(e){}
-      voiceOut.startedAt = 0;
-      kokToPhone('plus de 12 s');
-      systemSpeak(text, advance);
-      guard(Math.min(25000, 1400 + text.length * 110));
-      return;
-    }
-    if(cloudTtsReady() && kokToPhone('plus de 12 s')){
-      /* on relance la même phrase avec la voix en ligne */
-      try{ NLOG.warn('voix', 'voix locale trop lente : voix en ligne'); }catch(e){}
-      voiceOut.startedAt = Date.now();
-      voiceCache = {};
-      voiceOut.q.unshift(text);
-      advance();
-      return;
-    }
-    try{ NLOG.warn('voix', 'voix locale trop lente : aucune voix de secours'); }catch(e){}
-    voiceOut.startedAt = 0;
-    systemSpeak(text, advance);
-    guard(Math.min(25000, 1400 + text.length * 110));
-  }
-  /* Le délai suit la longueur de la phrase : 12 s au minimum, 25 s au plus.
-     Une phrase courte sur un téléphone lent bascule vite, une phrase longue
-     sur un bon téléphone garde sa voix locale. */
-  var fbMs = Math.min(25000, Math.max(12000, text.length * 120));
-  if(anyPhoneVoice() || kok.rtf >= 4) fbTimer = setTimeout(fallbackNow, fbMs);
+  /* Voix en ligne (option) : une a deux secondes, puis le son arrive. */
+  guard(25000);
   ttsGet(text).then(function(blob){
-    if(fbTimer){ clearTimeout(fbTimer); fbTimer = null; }
-    if(fellBack) return;   // la voix du téléphone lit déjà cette phrase
     if(voiceOut.stopped || token !== voiceToken) return;
     if(!blob){
       voiceOut.fails = (voiceOut.fails || 0) + 1;
       if(voiceOut.fails >= 1 && !voiceOut.told){
         voiceOut.told = true;
-        toast('Voix choisie indisponible : Nova lit avec la voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
+        toast('Voix en ligne indisponible : Nova lit avec la voix du téléphone.' + (voiceLastError ? ' (' + voiceLastError + ')' : ''));
       }
       systemSpeak(text, advance);
-      guard(Math.min(25000, 1400 + text.length * 110));
+      guard(Math.min(30000, 3000 + text.length * 130));
       return;
     }
     voiceOut.fails = 0; voiceOut.told = false;
-    function startGuard(){ guard(Math.min(25000, 1400 + text.length * 110)); }
-    function elementPlay(){
-      try{
-        var a = audioElement();
-        if(!a){ systemSpeak(text, advance); return; }
-        try{ if(voiceOut.url) URL.revokeObjectURL(voiceOut.url); }catch(e){}
-        voiceOut.url = URL.createObjectURL(blob);
-        voiceOut.cur = a;
-        a.onended = advance;
-        a.onerror = function(){ voiceLastError = 'le fichier audio est refusé'; NLOG.warn('voix', 'élément audio refusé'); systemSpeak(text, advance); };
-        a.src = voiceOut.url;
-        var p = a.play();
-        if(p && p.then) p.then(function(){ NLOG.info('voix', 'audio par élément'); }, function(e){
-          voiceLastError = 'lecture bloquée par le téléphone';
-          NLOG.warn('voix', 'élément bloqué : ' + ((e && e.name) || 'inconnu'));
-          systemSpeak(text, advance);
-        });
-        voiceOut.startedAt = Date.now();
-        startGuard();
-      }catch(e){ voiceLastError = (e && e.message) || 'lecture impossible'; NLOG.warn('voix', 'lecture impossible : ' + voiceLastError); systemSpeak(text, advance); }
-    }
-    function webAudio(b2){
-      var ctx = getCtx();
-      if(!ctx || typeof b2.arrayBuffer !== 'function'){ elementPlay(); return; }
-      function run(ab){
-        if(ctx.state !== 'running'){ NLOG.warn('voix', 'AudioContext ' + ctx.state); elementPlay(); return; }
-        try{
-          ctx.decodeAudioData(ab, function(buf){
-            if(voiceOut.stopped || token !== voiceToken) return;
-            try{
-              var src = ctx.createBufferSource();
-              src.buffer = buf;
-              var g = ctx.createGain();
-              src.connect(g); g.connect(ctx.destination);
-              var t0 = ctx.currentTime + 0.02, dur = buf.duration || 0;
-              g.gain.setValueAtTime(0.0001, t0);
-              g.gain.linearRampToValueAtTime(1, t0 + 0.025);
-              if(dur > 0.1){
-                g.gain.setValueAtTime(1, t0 + dur - 0.045);
-                g.gain.linearRampToValueAtTime(0.0001, t0 + dur);
-              }
-              src.onended = advance;
-              voiceOut.node = src; voiceOut.gain = g; voiceOut.startedAt = Date.now();
-              src.start(t0);
-              NLOG.info('voix', 'audio direct ' + Math.round(dur * 10) / 10 + ' s');
-              guard(Math.min(25000, dur * 1000 + 800));
-            }catch(e){ NLOG.warn('voix', 'démarrage audio : ' + ((e && e.message) || e)); elementPlay(); }
-          }, function(){ NLOG.warn('voix', 'décodage audio impossible'); elementPlay(); });
-        }catch(e){ elementPlay(); }
-      }
-      b2.arrayBuffer().then(function(ab){
-        /* resume() est asynchrone : on attend sa fin avant de jouer */
-        if(ctx.state === 'running'){ run(ab); return; }
-        if(ctx.resume){
-          ctx.resume().then(function(){ run(ab); }, function(){ NLOG.warn('voix', 'resume refusé'); elementPlay(); });
-        }else{ elementPlay(); }
-      }, function(){ elementPlay(); });
-    }
-    webAudio(blob);
-  }).catch(function(e){
-    if(fbTimer){ clearTimeout(fbTimer); fbTimer = null; }
-    if(fellBack) return;
+    playBlob(blob, text, token, advance, guard);
+  }, function(){
     if(voiceOut.stopped || token !== voiceToken) return;
-    voiceLastError = voiceLastError || (e && e.message) || 'voix indisponible';
-    try{ NLOG.warn('voix', 'synthèse ratée : ' + voiceLastError); }catch(e2){}
     systemSpeak(text, advance);
-    guard(Math.min(25000, 1400 + text.length * 110));
+    guard(Math.min(30000, 3000 + text.length * 130));
   });
 }
 function voiceSay(text){
@@ -4500,32 +3742,12 @@ if(sttKeySave) sttKeySave.addEventListener('click', function(){
   toast('Dictée : ' + svcById(id).label + '.');
 });
 var ttsTestBtn = $('ttsTest'), ttsTestNote = $('ttsTestNote');
-if(ttsTestBtn) ttsTestBtn.addEventListener('click', async function(){
+if(ttsTestBtn) ttsTestBtn.addEventListener('click', function(){
   var phrase = 'Bonjour, je suis Nova. Ma voix fonctionne.';
-  /* moteur du téléphone : aucune synthèse à préparer, on lit tout de suite */
-  if(ttsEngine() === 'phone'){
-    if(ttsTestNote) ttsTestNote.textContent = 'Voix du téléphone : « Bonjour, je suis Nova. »';
-    speakText(phrase, true, null);
-    return;
-  }
-  if(ttsTestNote) ttsTestNote.textContent = 'Préparation de la voix…';
-  /* un moteur déjà en erreur repart d'un worker neuf */
-  if(kok.state === 'error'){
-    kok.state = 'idle'; kok.err = ''; kok.loading = null;
-  }
-  try{
-    var blob = await ttsGet(phrase);
-    if(!blob){
-      var why = kok.err || voiceLastError || 'erreur';
-      if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + why;
-      NLOG.warn('voix', 'Test raté : ' + why);
-      return;
-    }
-    if(ttsTestNote) ttsTestNote.textContent = 'Voix OK : ' + Math.round(blob.size / 1024) + ' Ko — ' + (ttsLastFormat || ttsEngine()) + '.';
-    speakText(phrase, true, null);
-  }catch(e){
-    if(ttsTestNote) ttsTestNote.textContent = 'Voix impossible : ' + ((e && e.message) || 'erreur');
-  }
+  phoneVoiceFail = ''; phoneVoiceWarned = false;
+  warmPhoneVoices();
+  if(ttsTestNote) ttsTestNote.textContent = 'Lecture avec « ' + phrase + ' »';
+  speakText(phrase, true, null);
 });
 /* Une transcription ratée (serveur saturé) est relancée plusieurs fois avant
    d'abandonner : un échec ne doit pas laisser l'utilisateur sans réponse. */
@@ -5306,238 +4528,99 @@ if(logSaveBtn) logSaveBtn.addEventListener('click', function(){
   NLOG.note(cfg.logUrl ? 'Relais enregistré.' : 'Relais retiré : le journal reste local.');
   toast('Relais du journal enregistré.');
 });
-if($('kokNote')) kokNote(kokLabel(), -1);
 renderAppErrors();
-kokRefreshVoices();
+loadPhoneVoices(true);
 
-/* ---------- voix : choix du nom et du débit ---------- */
-/* 55 voix du dépôt Nyxie-AI/KokoroTTS. Deux lettres devant le nom donnent
-   la langue et le sexe : a anglais US, b anglais UK, e espagnol, f français,
-   h hindi, i italien, j japonais, p portugais, z chinois. */
-var KOK_LANG = {
-  'ff':['Français','féminine'],
-  'af':['Anglais (US)','féminine'],
-  'am':['Anglais (US)','masculine'],
-  'bf':['Anglais (UK)','féminine'],
-  'bm':['Anglais (UK)','masculine'],
-  'ef':['Espagnol','féminine'],
-  'em':['Espagnol','masculine'],
-  'if':['Italien','féminine'],
-  'im':['Italien','masculine'],
-  'pf':['Portugais','féminine'],
-  'pm':['Portugais','masculine'],
-  'hf':['Hindi','féminine'],
-  'hm':['Hindi','masculine'],
-  'jf':['Japonais','féminine'],
-  'jm':['Japonais','masculine'],
-  'zf':['Chinois','féminine'],
-  'zm':['Chinois','masculine']
-};
-var KOK_ORDER = ['ff','fm','af','am','bf','bm','ef','em','if','im','pf','pm','hf','hm','jf','jm','zf','zm'];
-var KOK_VOICE_LIST = [
-  'ff_siwis',
-  'af',
-  'af_alloy',
-  'af_aoede',
-  'af_bella',
-  'af_heart',
-  'af_jessica',
-  'af_kore',
-  'af_nicole',
-  'af_nova',
-  'af_river',
-  'af_sarah',
-  'af_sky',
-  'am_adam',
-  'am_echo',
-  'am_eric',
-  'am_fenrir',
-  'am_liam',
-  'am_michael',
-  'am_onyx',
-  'am_puck',
-  'am_santa',
-  'bf_alice',
-  'bf_emma',
-  'bf_isabella',
-  'bf_lily',
-  'bm_daniel',
-  'bm_fable',
-  'bm_george',
-  'bm_lewis',
-  'ef_dora',
-  'em_alex',
-  'em_santa',
-  'if_sara',
-  'im_nicola',
-  'pf_dora',
-  'pm_alex',
-  'pm_santa',
-  'hf_alpha',
-  'hf_beta',
-  'hm_omega',
-  'hm_psi',
-  'jf_alpha',
-  'jf_gongitsune',
-  'jf_nezumi',
-  'jf_tebukuro',
-  'jm_kumo',
-  'zf_xiaobei',
-  'zf_xiaoni',
-  'zf_xiaoxiao',
-  'zf_xiaoyi',
-  'zm_yunjian',
-  'zm_yunxi',
-  'zm_yunxia',
-  'zm_yunyang'
-];
-(function(){
-  var saved = lsGet('nova:voices', null);
-  if(saved && saved.ids && saved.ids.length > 10 && Date.now() - saved.at < 7 * 86400000) KOK_VOICE_LIST = saved.ids;
-})();
-function kokVoiceMeta(id){
-  var m = KOK_LANG[String(id || '').slice(0, 2)];
-  return m ? { lang:m[0], sex:m[1] } : { lang:'Autre', sex:'' };
-}
-function kokVoiceName(id){
-  var n = String(id || '').slice(2).replace(/^[_-]+/, '').replace(/[_-]+/g, ' ').trim();
-  return n ? n.charAt(0).toUpperCase() + n.slice(1) : 'Voix par défaut';
-}
-function kokVoiceGroups(){
-  var groups = [], byLang = {};
-  KOK_VOICE_LIST.forEach(function(id){
-    var m = kokVoiceMeta(id);
-    if(!byLang[m.lang]){ byLang[m.lang] = { lang:m.lang, items:[] }; groups.push(byLang[m.lang]); }
-    byLang[m.lang].items.push({ id:id, name:kokVoiceName(id), sex:m.sex });
-  });
-  return groups;
-}
-/* La liste vient du dépôt : un fichier ajouté plus tard apparaît sans toucher au code. */
-async function kokRefreshVoices(){
-  try{
-    var r = await fetch('https://huggingface.co/api/models/Nyxie-AI/KokoroTTS', { mode:'cors' });
-    if(!r.ok) return;
-    var j = await r.json();
-    var ids = [];
-    (j.siblings || []).forEach(function(f){
-      var n = f.rfilename || '';
-      if(/\.bin$/i.test(n) && KOK_ORDER.indexOf(n.slice(0, 2)) >= 0) ids.push(n.replace(/\.bin$/i, ''));
-    });
-    if(ids.length < 10) return;
-    ids.sort(function(a, b){
-      var pa = KOK_ORDER.indexOf(a.slice(0, 2)), pb = KOK_ORDER.indexOf(b.slice(0, 2));
-      if(pa < 0) pa = 99; if(pb < 0) pb = 99;
-      return pa === pb ? (a < b ? -1 : 1) : pa - pb;
-    });
-    KOK_VOICE_LIST = ids;
-    lsSet('nova:voices', { at: Date.now(), ids: ids });
-    if(typeof fillVoiceSelect === 'function') fillVoiceSelect();
-  }catch(e){}
-}
 function fillVoiceSelect(){
   var vs = $('voiceSelect'), rs = $('rateSelect');
+  var list = phoneVoiceList();
   if(vs){
     vs.innerHTML = '';
-    kokVoiceGroups().forEach(function(g){
-      var og = document.createElement('optgroup');
-      og.label = g.lang;
-      g.items.forEach(function(v){
-        var o = document.createElement('option');
-        o.value = v.id;
-        o.textContent = v.name + (v.sex ? ' · ' + v.sex : '');
-        og.appendChild(o);
-      });
-      vs.appendChild(og);
-    });
-    if(!vs.querySelector('option[value="' + (cfg.kvoice || 'ff_siwis') + '"]')) cfg.kvoice = 'ff_siwis';
-    vs.value = cfg.kvoice || 'ff_siwis';
-    var vn = $('kokVoiceNote');
+    if(!list.length){
+      var o0 = document.createElement('option');
+      o0.value = ''; o0.textContent = 'Aucune voix trouvée pour le moment';
+      vs.appendChild(o0);
+    }else{
+      var fr = [], other = [];
+      list.forEach(function(v){ (phoneRank(v) >= 0 ? fr : other).push(v); });
+      function group(label, items){
+        if(!items.length) return;
+        var og = document.createElement('optgroup');
+        og.label = label;
+        items.forEach(function(v){
+          var o = document.createElement('option');
+          o.value = v.voiceURI || v.name;
+          o.textContent = v.name + ' — ' + v.lang + (v.localService ? ' · hors ligne' : ' · réseau');
+          og.appendChild(o);
+        });
+        vs.appendChild(og);
+      }
+      group('Français', fr);
+      group('Autres langues', other);
+      var want = cfg.ttsVoiceId || '', match = null;
+      if(want){
+        for(var i=0;i<list.length;i++){
+          if(list[i].voiceURI === want || list[i].name === want){ match = list[i]; break; }
+        }
+      }
+      var best = match || bestPhoneVoice();
+      vs.value = best ? (best.voiceURI || best.name) : '';
+    }
+    var vn = $('voiceNote');
     if(vn){
-      var meta = kokVoiceMeta(cfg.kvoice);
-      vn.textContent = kokVoiceName(cfg.kvoice) + ' · ' + meta.lang + (meta.sex ? ', voix ' + meta.sex : '') + ' — ' + KOK_VOICE_LIST.length + ' voix disponibles. Le fichier de voix (522 Ko) se télécharge à la première lecture.';
+      vn.textContent = list.length
+        ? (list.length + (list.length > 1 ? ' voix trouvées' : ' voix trouvée') + '. Les voix françaises et hors ligne sont en tête.')
+        : 'La liste est vide : Nova lit quand même avec le moteur du téléphone.';
     }
   }
   var es = $('ttsEngineSel');
-  if(es) es.value = (cfg.ttsEngine === 'phone' || cfg.ttsEngine === 'online') ? cfg.ttsEngine : 'kokoro';
+  if(es) es.value = cfg.ttsEngine === 'online' ? 'online' : 'phone';
   var en = $('ttsEngineNote');
   if(en) en.textContent = cfg.ttsEngine === 'online'
-    ? ('La voix vient de ' + (cloudTtsName() || 'un service en ligne') + ' : réponse en une à deux secondes. Elle utilise ta clé API.')
-    : (cfg.ttsEngine === 'phone' ? 'La voix vient du téléphone : réponse immédiate.' : 'Kokoro lit sur le téléphone : aucune connexion, mais lent sur un petit appareil.');
-  var pt = $('kokPreloadToggle'), ps = $('kokPreloadSwitch');
-  if(pt) pt.checked = cfg.kokPreload !== false;
-  if(ps) ps.classList.toggle('on', cfg.kokPreload !== false);
-  var pn = $('kokPreloadNote');
-  if(pn) pn.textContent = (cfg.kokPreload === false)
-    ? 'La voix se chargera au premier message lu.'
-    : 'La voix se prépare au démarrage : la première lecture est immédiate.';
+    ? ('La voix vient de ' + (cloudTtsName() || 'un service en ligne') + '. Elle utilise la clé API.')
+    : 'La voix vient du moteur du téléphone : réponse immédiate, sans serveur.';
   if(rs){
     rs.innerHTML = '';
-    [['0.85','Lent'],['1','Normal'],['1.15','Rapide'],['1.3','Très rapide']].forEach(function(p){
+    [['1','Normal'],['1.2','Rapide'],['1.3','Très rapide'],['1.5','Maximum'],['0.9','Lent']].forEach(function(p){
       var o = document.createElement('option');
       o.value = p[0]; o.textContent = p[1];
       rs.appendChild(o);
     });
-    rs.value = String(cfg.rate || 1);
+    rs.value = String(cfg.rate || 1.3);
   }
 }
 if($('voiceSelect')) $('voiceSelect').addEventListener('change', function(){
-  cfg.kvoice = this.value || 'ff_siwis';
+  cfg.ttsVoiceId = this.value || '';
   saveCfg();
-  voiceCache = {};
   voiceStop();
-  var meta = kokVoiceMeta(cfg.kvoice);
-  var vn = $('kokVoiceNote');
-  if(vn) vn.textContent = kokVoiceName(cfg.kvoice) + ' · ' + meta.lang + (meta.sex ? ', voix ' + meta.sex : '') + '. Écoutez-la avec « Tester la voix ».';
-  var n = $('voiceNote');
-  if(n) n.textContent = 'Voix enregistrée. Testez-la avec « Tester la voix ».';
-  toast('Voix : ' + kokVoiceName(cfg.kvoice) + '.');
+  var v = bestPhoneVoice();
+  phoneSay(v ? ('Voix choisie : ' + v.name + ' — ' + v.lang + '.') : 'Aucune voix choisie.');
+  toast('Voix : ' + (v ? v.name : 'téléphone') + '.');
+});
+if($('voiceRefresh')) $('voiceRefresh').addEventListener('click', function(){
+  phoneVoiceList();
+  loadPhoneVoices(true);
+  warmPhoneVoices();
+  toast('Liste des voix actualisée.');
 });
 var ttsEngineSel = $('ttsEngineSel');
 if(ttsEngineSel) ttsEngineSel.addEventListener('change', function(){
-  cfg.ttsEngine = (this.value === 'phone') ? 'phone' : (this.value === 'online' ? 'online' : 'kokoro');
-  /* choix fait à la main : Nova ne rebascule plus toute seule */
-  kok.noAuto = true;
+  cfg.ttsEngine = this.value === 'online' ? 'online' : 'phone';
+  /* choix fait a la main : Nova ne rebascule plus toute seule */
   cfg.ttsManual = true;
-  phoneVoiceFail = '';
-  if(cfg.ttsEngine === 'phone') warmPhoneVoices();
+  phoneVoiceFail = ''; phoneVoiceWarned = false;
   saveCfg();
   voiceCache = {};
   voiceStop();
-  var en = $('ttsEngineNote');
-  if(en) en.textContent = cfg.ttsEngine === 'online'
-    ? ('La voix vient de ' + (cloudTtsName() || 'un service en ligne') + ' : réponse en une à deux secondes. Elle utilise ta clé API.')
-    : (cfg.ttsEngine === 'phone' ? 'La voix vient du téléphone : réponse immédiate.' : 'Kokoro lit sur le téléphone : aucune connexion, mais lent sur un petit appareil.');
-  kokNote(cfg.ttsEngine === 'phone' ? 'Nova utilise la voix du téléphone.' : (cfg.ttsEngine === 'online' ? 'Nova utilise la voix en ligne.' : kokLabel()), -1);
-  toast(cfg.ttsEngine === 'phone' ? 'Voix du téléphone.' : (cfg.ttsEngine === 'online' ? 'Voix en ligne.' : 'Voix Kokoro.'));
-});
-var kokPreloadToggle = $('kokPreloadToggle');
-if(kokPreloadToggle) kokPreloadToggle.addEventListener('change', function(){
-  cfg.kokPreload = !!kokPreloadToggle.checked;
-  saveCfg();
-  var ps = $('kokPreloadSwitch');
-  if(ps) ps.classList.toggle('on', cfg.kokPreload);
-  var pn = $('kokPreloadNote');
-  if(pn) pn.textContent = cfg.kokPreload ? 'La voix se prépare au démarrage.' : 'La voix se chargera au premier message lu.';
-  if(cfg.kokPreload) kokInit().catch(function(e){ logError('voix', e); });
-});
-if($('kokLoad')) $('kokLoad').addEventListener('click', function(){
-  kokNote('Préparation de la voix Kokoro…', 1);
-  toast('Préparation de la voix Kokoro. Le premier chargement télécharge le modèle.');
-  kokInit().then(function(){ toast('Voix Kokoro prête.'); }, function(e){ toast('Voix Kokoro : ' + ((e && e.message) || 'erreur')); });
-});
-if($('kokFree')) $('kokFree').addEventListener('click', function(){
-  kokRelease(false);
-  toast('Mémoire vocale libérée.');
-});
-if($('kokClear')) $('kokClear').addEventListener('click', function(){
-  if(!window.confirm('Supprimer le modèle vocal du cache ? Il faudra re-télécharger 93 Mo.')) return;
-  kokClear();
+  if(cfg.ttsEngine === 'phone') warmPhoneVoices();
+  fillVoiceSelect();
+  toast(cfg.ttsEngine === 'phone' ? 'Voix du téléphone.' : 'Voix en ligne.');
 });
 if($('rateSelect')) $('rateSelect').addEventListener('change', function(){
-  cfg.rate = parseFloat(this.value) || 1;
+  cfg.rate = parseFloat(this.value) || 1.3;
+  cfg.rateSet = true;
   saveCfg();
-  var n = $('voiceNote');
-  if(n) n.textContent = 'Débit enregistré pour la voix du téléphone.';
+  phoneSay('Débit enregistré : ' + cfg.rate + '×.');
   toast('Débit enregistré.');
 });
 
@@ -5696,8 +4779,6 @@ safeRun('erreurs', renderAppErrors);
 safeRun('mise a jour', checkForUpdate);
 safeRun('surveillance', startUpdateWatch);
 safeRun('texte partage', takeSharedText);
-/* La voix locale se prépare en arrière-plan, après le premier affichage. */
-safeRun('prechargement voix', kokPreload);
 })();
 </script>
 </body>
