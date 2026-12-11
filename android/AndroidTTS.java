@@ -132,9 +132,9 @@ public class AndroidTTS implements TextToSpeech.OnInitListener {
       } else {
         tts.setLanguage(Locale.FRENCH);
       }
-      /* un peu plus rapide, mais sans toucher a la hauteur : le moteur
-         Samsung garde son timbre et parle plus vite. */
-      tts.setSpeechRate(1.4f);
+      /* plus rapide, mais sans toucher a la hauteur : le moteur Samsung
+         garde son timbre et parle plus vite. */
+      tts.setSpeechRate(1.6f);
       tts.setPitch(1f);
     } catch (Exception ignored) {}
   }
