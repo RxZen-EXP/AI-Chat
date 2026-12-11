@@ -74,6 +74,22 @@ Vérification dans le journal :
 adb logcat | grep -i "texttospeech\|AndroidTTS\|nova"
 ```
 
+## La voix Samsung
+
+La classe demande d'abord le moteur `com.samsung.android.tts`. C'est la voix
+Samsung du téléphone, celle des réglages Android.
+
+- Si le moteur Samsung est absent, le moteur par défaut prend le relais.
+- Le débit est réglé par `setSpeechRate` (1.4 par défaut). Le moteur Samsung
+  parle plus vite sans changer la hauteur : le timbre reste le même.
+- La page met les voix Samsung en tête de la liste.
+
+La page essaie aussi les noms `AndroidAPI` et `Android` : certains fabricants
+d'APK exposent `speak(texte)`. Si votre fabricant ne compile pas de code natif
+et n'a pas de fonction `speak`, la voix Samsung n'est pas accessible. Dans ce
+cas, la page lit avec la voix en ligne (Google). Pour la voix Samsung, il faut
+un APK qui contient cette classe.
+
 ## Le contrat entre la page et l'application
 
 La page appelle :
