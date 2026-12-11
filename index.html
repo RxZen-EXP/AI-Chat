@@ -6,7 +6,7 @@
      Cette ligne est obligatoire pour la voix en ligne dans l'APK. -->
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.8">
+<meta name="app-version" content="1.9.9">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -1796,16 +1796,22 @@ async function chatStream(svc, key, model, history, system, maxTokens, onDelta){
 /* ---------- état ---------- */
 var DEFAULT_SHORTCUTS = ['Résume ce texte', 'Corrige mes fautes', 'Explique simplement', 'Donne-moi des idées'];
 var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false, agent:true,
-                   voice:'Kore',   rate:1.4, pitch:1, shortcuts:[], ttsEngine:'phone', ttsVoiceId:'' };
+                   voice:'Kore',   rate:1.6, pitch:1, shortcuts:[], ttsEngine:'phone', ttsVoiceId:'' };
 var cfg = lsGet(K.cfg, null) || JSON.parse(JSON.stringify(defaultCfg));
 if(!cfg.savedKeys) cfg.savedKeys = {};
 if(!cfg.models) cfg.models = {};
 if(!Array.isArray(cfg.shortcuts)) cfg.shortcuts = DEFAULT_SHORTCUTS.slice();
 if(!cfg.voice) cfg.voice = 'Kore';
-if(!cfg.rate) cfg.rate = 1.3;
+if(!cfg.rate) cfg.rate = 1.6;
 if(cfg.ttsEngine !== 'phone' && cfg.ttsEngine !== 'online') cfg.ttsEngine = 'phone';
-/* les anciennes versions lisaient a 1 : on passe a 1.3 une seule fois */
-if(!cfg.rateSet){ cfg.rate = 1.3; cfg.rateSet = true; }
+cfg.rateSet = true;
+/* Les anciennes versions lisaient a 1, 1.2 ou 1.3 : trop lent. On remonte a
+   1.6 une seule fois, puis le choix de l'utilisateur est garde. */
+if(!cfg.rateBumped && !(Number(cfg.rate) > 1.5)){
+  cfg.rate = 1.6;
+  cfg.rateBumped = true;
+  try{ saveCfg(); }catch(e){}
+}
 if(!(cfg.pitch >= 0.5)) cfg.pitch = 1;
 if(!cfg.ttsVoiceId) cfg.ttsVoiceId = '';
 var chats = lsGet(K.chats, []) || [];
@@ -2885,9 +2891,10 @@ function freeVoiceSpeak(text, rate, onEnd){
   if(!chunks.length) return false;
   freeVoiceStop();
   var ticket = freeVoice.ticket;
-  /* La voix part telle que Google l'envoie : MP3 d'origine, aucune
-     recompression, aucun resampling. On ne touche ni au debit ni a la
-     hauteur, sinon le timbre devient metallique. */
+  /* Le MP3 part tel quel : aucune recompression. La vitesse vient de
+     playbackRate, avec la hauteur gardee (preservesPitch) : le timbre ne
+     change pas, seule la duree raccourcit. */
+  var speed = Math.min(2, Math.max(0.75, Number(rate) || 1.6));
   var finished = false;
   function finish(){
     if(finished) return;
@@ -2909,7 +2916,10 @@ function freeVoiceSpeak(text, rate, onEnd){
     try{ el = new Audio(freeVoiceUrl(chunks[index], host)); }catch(e){ finish(); return; }
     freeVoice.el = el;
     el.preload = 'auto';
-    try{ el.playbackRate = 1; }catch(e){}   /* vitesse d'origine */
+    try{
+      el.playbackRate = speed;
+      el.preservesPitch = true; el.mozPreservesPitch = true; el.webkitPreservesPitch = true;
+    }catch(e){}
     var done = false;
     function end(err){
       if(done || ticket !== freeVoice.ticket) return;
@@ -4870,14 +4880,14 @@ function fillVoiceSelect(){
         (pv ? (pv.name + (pv.engine ? ' (' + pv.engine + ')' : '')) : 'l’application') +
         ' : réponse immédiate, sans serveur, débit rapide sans changer le timbre.';
     }else if(!webVoicesReady()){
-      en.textContent = 'Cette application n’a pas de moteur vocal. Nova lit avec la voix en ligne (Google), sans clé, à sa vitesse et à son timbre d’origine.';
+      en.textContent = 'Cette application n’a pas de moteur vocal. Nova lit avec la voix en ligne (Google), sans clé. Le débit accélère la lecture sans changer la hauteur.';
     }else{
       en.textContent = 'La voix vient du moteur du téléphone : réponse immédiate, sans serveur.';
     }
   }
   if(rs){
     rs.innerHTML = '';
-    [['1','Normal'],['1.2','Rapide'],['1.3','Rapide +'],['1.4','Très rapide'],['1.5','Maximum'],['0.9','Lent']].forEach(function(p){
+    [['1','Normal'],['1.3','Rapide'],['1.5','Très rapide'],['1.6','Vif'],['1.8','Maximum'],['2','Extrême'],['0.9','Lent']].forEach(function(p){
       var o = document.createElement('option');
       o.value = p[0]; o.textContent = p[1];
       rs.appendChild(o);
@@ -4914,7 +4924,7 @@ if(ttsEngineSel) ttsEngineSel.addEventListener('change', function(){
   toast(cfg.ttsEngine === 'phone' ? 'Voix du téléphone.' : 'Voix en ligne.');
 });
 if($('rateSelect')) $('rateSelect').addEventListener('change', function(){
-  cfg.rate = parseFloat(this.value) || 1.3;
+  cfg.rate = parseFloat(this.value) || 1.6;
   cfg.rateSet = true;
   saveCfg();
   phoneSay('Débit enregistré : ' + cfg.rate + '×.');
