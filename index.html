@@ -6,7 +6,7 @@
      Cette ligne est obligatoire pour la voix en ligne dans l'APK. -->
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.7">
+<meta name="app-version" content="1.9.8">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -1796,7 +1796,7 @@ async function chatStream(svc, key, model, history, system, maxTokens, onDelta){
 /* ---------- état ---------- */
 var DEFAULT_SHORTCUTS = ['Résume ce texte', 'Corrige mes fautes', 'Explique simplement', 'Donne-moi des idées'];
 var defaultCfg = { service:'', key:'', model:'', system:'', savedKeys:{}, models:{}, speak:false, agent:true,
-                   voice:'Kore', rate:1.3, pitch:1, shortcuts:[], ttsEngine:'phone', ttsVoiceId:'' };
+                   voice:'Kore',   rate:1.4, pitch:1, shortcuts:[], ttsEngine:'phone', ttsVoiceId:'' };
 var cfg = lsGet(K.cfg, null) || JSON.parse(JSON.stringify(defaultCfg));
 if(!cfg.savedKeys) cfg.savedKeys = {};
 if(!cfg.models) cfg.models = {};
@@ -2629,8 +2629,14 @@ function phoneLang(v){ return String((v && v.lang) || '').replace('_', '-').toLo
    Sans application, le pont est absent et rien ne change. */
 function nativeTts(){
   try{
-    var b = window.NovaTTS || window.AndroidTTS;
-    if(b && typeof b.speak === 'function') return b;
+    /* AndroidTTS vient de notre classe Java. AndroidAPI et Android sont les
+       noms utilises par certains fabricants d'APK : on les accepte si la
+       methode speak existe vraiment. */
+    var names = ['NovaTTS', 'AndroidTTS', 'AndroidAPI', 'Android'];
+    for(var i=0;i<names.length;i++){
+      var b = window[names[i]];
+      if(b && typeof b.speak === 'function') return b;
+    }
   }catch(e){}
   return null;
 }
@@ -2644,7 +2650,7 @@ function nativeVoices(){
       var it = arr[i] || {};
       if(!it.name) continue;
       out.push({ name:String(it.name), lang:String(it.lang || 'fr-FR'),
-                 quality:String(it.quality || ''),
+                 quality:String(it.quality || ''), engine:String(it.engine || ''),
                  localService: it.local !== false, voiceURI:'app:' + it.name });
     }
   }catch(e){ return []; }
@@ -2677,7 +2683,9 @@ function phoneRank(v){
   else return -1;
   if(v.localService) score += 20;
   if(VOICE_QUALITY.test(v.name || '')) score += 12;
-  if(/samsung/i.test(v.name || '')) score += 8;   /* la voix preferee de l'utilisateur */
+  /* La voix Samsung passe devant toutes les autres : c'est celle du
+     telephone, et le debit natif rapide ne change pas le timbre. */
+  if(/samsung/i.test(v.name || '') || /samsung/i.test(v.engine || '')) score += 30;
   return score;
 }
 function phoneVoiceList(){
@@ -2790,7 +2798,8 @@ function nativeSpeak(text, onEnd){
       /* interface courte : speak(texte, débit, hauteur). La fin de la phrase
          arrive par onEnd('') ou par une estimation selon le nombre de mots. */
       nativeWaiting[''] = done;
-      nat.speak(text, String(rate), String(pitch));
+      try{ nat.speak(text, String(rate), String(pitch)); }
+      catch(eShort){ nat.speak(text); }   /* certains fabricants : speak(texte) */
       try{ voiceOut.startedAt = Date.now(); }catch(eS){}
       var words = text.split(/\s+/).length;
       var ms = 1200 + Math.round(words / (rate * 2.6) * 1000);
@@ -4823,7 +4832,7 @@ function fillVoiceSelect(){
         items.forEach(function(v){
           var o = document.createElement('option');
           o.value = v.voiceURI || v.name;
-          o.textContent = v.name + ' — ' + v.lang + (v.quality ? ' · ' + v.quality : '') + (v.localService ? ' · hors ligne' : ' · réseau');
+          o.textContent = v.name + ' — ' + v.lang + (v.engine ? ' · ' + v.engine : '') + (v.quality ? ' · ' + v.quality : '') + (v.localService ? ' · hors ligne' : ' · réseau');
           og.appendChild(o);
         });
         vs.appendChild(og);
@@ -4856,7 +4865,10 @@ function fillVoiceSelect(){
     if(cfg.ttsEngine === 'online'){
       en.textContent = 'La voix vient de ' + (cloudTtsName() || 'un service en ligne') + '. Elle utilise la clé API.';
     }else if(nativeTts()){
-      en.textContent = 'La voix vient du moteur vocal Android de l’application : réponse immédiate, sans serveur.';
+      var pv = bestPhoneVoice();
+      en.textContent = 'La voix vient de ' +
+        (pv ? (pv.name + (pv.engine ? ' (' + pv.engine + ')' : '')) : 'l’application') +
+        ' : réponse immédiate, sans serveur, débit rapide sans changer le timbre.';
     }else if(!webVoicesReady()){
       en.textContent = 'Cette application n’a pas de moteur vocal. Nova lit avec la voix en ligne (Google), sans clé, à sa vitesse et à son timbre d’origine.';
     }else{
@@ -4865,7 +4877,7 @@ function fillVoiceSelect(){
   }
   if(rs){
     rs.innerHTML = '';
-    [['1','Normal'],['1.2','Rapide'],['1.3','Très rapide'],['1.5','Maximum'],['0.9','Lent']].forEach(function(p){
+    [['1','Normal'],['1.2','Rapide'],['1.3','Rapide +'],['1.4','Très rapide'],['1.5','Maximum'],['0.9','Lent']].forEach(function(p){
       var o = document.createElement('option');
       o.value = p[0]; o.textContent = p[1];
       rs.appendChild(o);
