@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.3">
+<meta name="app-version" content="1.9.4">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -711,7 +711,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         </label>
         <p class="status" id="ttsNote"></p>
         <p class="sec-desc" style="margin-top:8px">En mode direct (touche ondes), Nova parle toujours à voix haute, même si cette option est coupée.</p>
-        <p class="sec-desc" style="margin-top:10px">Nova lit avec le moteur de voix du téléphone (Samsung ou Google). Aucun serveur, aucun téléchargement : la phrase part tout de suite. Choisissez la voix la moins robotique ci-dessous.</p>
+        <p class="sec-desc" style="margin-top:10px">Nova lit avec le moteur de voix du téléphone (Samsung ou Google). Aucun serveur, aucun téléchargement : la phrase part tout de suite. Choisissez la voix la moins robotique ci-dessous. Dans une application (APK), la voix vient du pont vocal de l’application ; sans pont, choisissez la voix en ligne.</p>
         <label class="lbl" for="sttSelect" style="display:block;margin-top:16px">Moteur de dictée</label>
         <div class="select"><select id="sttSelect" aria-label="Moteur de dictée"></select></div>
         <div id="sttKeyRow" hidden>
@@ -2619,6 +2619,36 @@ var phoneVoiceFail = '';
 var phoneVoiceWarned = false;
 var VOICE_QUALITY = /natural|neural|premium|enhanced|high[\s-]?quality|wavenet|studio|samsung/i;
 function phoneLang(v){ return String((v && v.lang) || '').replace('_', '-').toLowerCase(); }
+/* ---------- pont vocal de l'application (APK) ----------
+   Une WebView Android n'a pas speechSynthesis. L'application fournit alors
+   window.NovaTTS (TextToSpeech d'Android) : memes reglages, meme vitesse.
+   Sans application, le pont est absent et rien ne change. */
+function nativeTts(){
+  try{
+    var b = window.NovaTTS || window.AndroidTTS;
+    if(b && typeof b.speak === 'function') return b;
+  }catch(e){}
+  return null;
+}
+function nativeVoices(){
+  var b = nativeTts(), out = [];
+  if(!b || typeof b.voices !== 'function') return out;
+  try{
+    var raw = b.voices();
+    var arr = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
+    for(var i=0;i<(arr || []).length;i++){
+      var it = arr[i] || {};
+      if(!it.name) continue;
+      out.push({ name:String(it.name), lang:String(it.lang || 'fr-FR'),
+                 localService: it.local !== false, voiceURI:'app:' + it.name });
+    }
+  }catch(e){ return []; }
+  return out;
+}
+function phoneAvailable(){
+  if(nativeTts()) return true;
+  try{ return ('speechSynthesis' in window); }catch(e){ return false; }
+}
 /* Tri : français d'abord, fr-FR en tête, voix installée (hors ligne) avant
    les voix réseau, puis la meilleure qualité. */
 function phoneRank(v){
@@ -2632,6 +2662,8 @@ function phoneRank(v){
   return score;
 }
 function phoneVoiceList(){
+  var nv = nativeVoices();
+  if(nv.length) return nv.slice().sort(function(a, b){ return phoneRank(b) - phoneRank(a); });
   try{
     var list = speechSynthesis.getVoices() || [];
     if(list.length) phoneVoices = list;
@@ -2652,6 +2684,10 @@ function phoneSay(text){
 }
 /* Android remplit la liste des voix apres coup : on ecoute l'evenement. */
 function loadPhoneVoices(force){
+  if(nativeVoices().length){
+    try{ fillVoiceSelect(); }catch(e){}
+    return true;
+  }
   try{
     var list = speechSynthesis.getVoices() || [];
     if(list.length){
@@ -2678,8 +2714,10 @@ if('speechSynthesis' in window){
    muette la reveille, puis la liste arrive. */
 var phoneWarmed = false;
 function warmPhoneVoices(){
-  if(phoneWarmed || !('speechSynthesis' in window)) return;
+  if(phoneWarmed || !phoneAvailable()) return;
   phoneWarmed = true;
+  /* l'application donne sa propre liste : rien a reveiller */
+  if(nativeTts()){ loadPhoneVoices(false); return; }
   try{
     loadPhoneVoices(false);
     if(phoneVoiceList().length) return;
@@ -2694,10 +2732,53 @@ function warmPhoneVoices(){
   }catch(e){}
 }
 setTimeout(function(){ try{ warmPhoneVoices(); loadPhoneVoices(false); }catch(e){} }, 1200);
+/* Le pont repond par un identifiant : la file attend la fin reelle de la
+   phrase, puis enchaine. */
+var nativeWaiting = {}, nativeSeq = 0;
+function nativeSpeak(text, onEnd){
+  var nat = nativeTts(), id = 's' + (++nativeSeq);
+  var over = false;
+  function done(ok, why){
+    if(over) return;
+    over = true;
+    delete nativeWaiting[id];
+    if(!ok){
+      phoneVoiceFail = why || 'erreur';
+      try{ NLOG.warn('voix', 'voix de l’application en echec (' + phoneVoiceFail + ')'); }catch(e){}
+      phoneSay('La voix de l’application ne répond pas (' + phoneVoiceFail + ').');
+    }
+    if(onEnd) onEnd();
+  }
+  nativeWaiting[id] = done;
+  var v = bestPhoneVoice();
+  var lang = (v && v.lang) ? v.lang : 'fr-FR';
+  var rate = Math.min(2.5, Math.max(0.5, Number(cfg.rate) || 1.3));
+  var pitch = Math.min(2, Math.max(0.5, Number(cfg.pitch) || 1));
+  try{
+    if(nat.stop) nat.stop();
+    nat.speak(text, lang, String(rate), String(pitch), id);
+    try{ NLOG.info('voix', 'voix de l’application : ' + (v ? v.name : lang)); }catch(e){}
+  }catch(e){
+    done(false, (e && e.message) || 'appel refusé');
+  }
+}
+try{
+  window.NovaTTSBridge = {
+    onStart: function(id){ try{ voiceOut.startedAt = Date.now(); }catch(e){} },
+    onEnd: function(id){ var d = nativeWaiting[id]; if(d) d(true); },
+    onError: function(id, why){ var d = nativeWaiting[id]; if(d) d(false, String(why || 'erreur')); }
+  };
+}catch(e){}
 function systemSpeak(text, onEnd){
+  if(nativeTts()){
+    var cleanN = cleanSpeakText(text);
+    if(!cleanN){ if(onEnd) onEnd(); return; }
+    nativeSpeak(cleanN, onEnd);
+    return;
+  }
   if(!('speechSynthesis' in window)){
     try{ NLOG.warn('voix', 'voix du telephone absente'); }catch(e){}
-    phoneSay('Ce téléphone n’a pas de moteur vocal.');
+    phoneSay('Cette application n’a pas de voix intégrée. Choisissez « Voix en ligne » dans les réglages.');
     if(onEnd) onEnd();
     return;
   }
@@ -2858,19 +2939,17 @@ async function cloudTtsBlob(text){
 /* Un telephone sans moteur vocal n'a aucune voix : on le dit clairement. */
 function autoPickEngine(){
   if(cfg.ttsManual) return false;
-  var hasSynth = false;
-  try{ hasSynth = ('speechSynthesis' in window); }catch(e){}
-  if(hasSynth) return false;
+  if(phoneAvailable()) return false;
   cfg.ttsEngine = 'online';
   saveCfg();
   if($('ttsEngineSel')) $('ttsEngineSel').value = 'online';
-  phoneSay('Ce téléphone n’a pas de moteur vocal : Nova lit avec la voix en ligne.');
+  phoneSay('Cette application n’a pas de voix du téléphone : Nova lit avec la voix en ligne.');
   try{ NLOG.warn('voix', 'Telephone sans voix : lecture en ligne'); }catch(e){}
   return true;
 }
 setTimeout(autoPickEngine, 4000);
 function anyPhoneVoice(){
-  try{ return ('speechSynthesis' in window) && !phoneVoiceFail; }catch(e){ return false; }
+  return phoneAvailable() && !phoneVoiceFail;
 }
 async function fetchTtsBlob(text){
   if(ttsEngine() !== 'online') throw new Error('voix du telephone choisie');
@@ -2960,6 +3039,7 @@ function voiceStop(){
   voiceOut.cur = null;
   try{ if(voiceOut.url){ URL.revokeObjectURL(voiceOut.url); voiceOut.url = null; } }catch(e){}
   try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  try{ var nat = nativeTts(); if(nat && nat.stop) nat.stop(); }catch(e){}
   /* les sons déjà calculés restent en cache : une même phrase ne se calcule
      pas deux fois (c'était 2 × 35 s pour un seul clic) */
   voiceOut.busy = false;
@@ -4576,9 +4656,17 @@ function fillVoiceSelect(){
   var es = $('ttsEngineSel');
   if(es) es.value = cfg.ttsEngine === 'online' ? 'online' : 'phone';
   var en = $('ttsEngineNote');
-  if(en) en.textContent = cfg.ttsEngine === 'online'
-    ? ('La voix vient de ' + (cloudTtsName() || 'un service en ligne') + '. Elle utilise la clé API.')
-    : 'La voix vient du moteur du téléphone : réponse immédiate, sans serveur.';
+  if(en){
+    if(cfg.ttsEngine === 'online'){
+      en.textContent = 'La voix vient de ' + (cloudTtsName() || 'un service en ligne') + '. Elle utilise la clé API.';
+    }else if(nativeTts()){
+      en.textContent = 'La voix vient du moteur vocal Android de l’application : réponse immédiate, sans serveur.';
+    }else if(!phoneAvailable()){
+      en.textContent = 'Cette application n’a pas de voix du téléphone. Choisissez « Voix en ligne » : elle marche dans une application Android.';
+    }else{
+      en.textContent = 'La voix vient du moteur du téléphone : réponse immédiate, sans serveur.';
+    }
+  }
   if(rs){
     rs.innerHTML = '';
     [['1','Normal'],['1.2','Rapide'],['1.3','Très rapide'],['1.5','Maximum'],['0.9','Lent']].forEach(function(p){
