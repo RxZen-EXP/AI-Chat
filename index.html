@@ -2,8 +2,11 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- Google refuse la voix si la requete porte un Referer (404 text/html).
+     Cette ligne est obligatoire pour la voix en ligne dans l'APK. -->
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.5">
+<meta name="app-version" content="1.9.6">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -2736,6 +2739,9 @@ function warmPhoneVoices(){
   if(nativeTts()){ loadPhoneVoices(false); return; }
   try{
     loadPhoneVoices(false);
+    /* Aucune voix installee : ne pas appeler speak(), il resterait muet et
+       la file attendrait un onend qui n'arrive jamais. */
+    if(!webVoicesReady()) return;
     if(phoneVoiceList().length) return;
     var u = new SpeechSynthesisUtterance(' ');
     u.volume = 0; u.lang = 'fr-FR'; u.rate = 2;
@@ -2810,6 +2816,142 @@ try{
   window.AndroidTTSBridge = bridgeHooks;
   window.NovaTTSBridge = bridgeHooks;
 }catch(e){}
+/* ---------- voix en ligne gratuite (Google Traduction) ----------
+   Une WebView Android peut avoir speechSynthesis SANS moteur : getVoices()
+   renvoie [] et speak() reste muet, sans onstart, sans onend, sans onerror.
+   Le seul chemin sur est un element Audio qui lit un MP3. Pas de cle, pas de
+   bibliotheque, pas de proxy CORS. */
+var FREE_VOICE_HOSTS = [
+  'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx',
+  'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob'
+];
+var freeVoice = { el:null, ticket:0, timer:null, noted:false };
+/* Le service coupe au-dela d'environ 200 caracteres : on decoupe sur la
+   ponctuation, puis sur les espaces, 180 caracteres au maximum. */
+function speechChunks(text, max){
+  var limit = Math.max(60, Number(max) || 180);
+  var clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if(!clean) return [];
+  var parts = clean.match(/[^.!?…:;]+[.!?…:;]*/g) || [clean];
+  var out = [], buf = '';
+  function flush(){ if(buf){ out.push(buf); buf = ''; } }
+  parts.forEach(function(part){
+    var piece = String(part).trim();
+    while(piece){
+      var head = piece;
+      if(head.length > limit){
+        var cut = head.lastIndexOf(' ', limit);
+        if(cut < 40) cut = limit;
+        head = head.slice(0, cut).trim();
+        piece = piece.slice(cut).trim();
+      }else{ piece = ''; }
+      if(!head) continue;
+      if(!buf) buf = head;
+      else if((buf + ' ' + head).length <= limit) buf += ' ' + head;
+      else { flush(); buf = head; }
+    }
+  });
+  flush();
+  return out;
+}
+function freeVoiceLang(){
+  try{ var v = bestPhoneVoice(); if(v && v.lang) return String(v.lang).slice(0, 2).toLowerCase(); }catch(e){}
+  return 'fr';
+}
+function freeVoiceUrl(text, host){
+  return (host || FREE_VOICE_HOSTS[0]) + '&tl=' + encodeURIComponent(freeVoiceLang()) +
+         '&q=' + encodeURIComponent(text);
+}
+function freeVoiceStop(){
+  freeVoice.ticket++;
+  if(freeVoice.timer){ clearTimeout(freeVoice.timer); freeVoice.timer = null; }
+  var el = freeVoice.el;
+  freeVoice.el = null;
+  if(!el) return;
+  try{ el.onended = null; el.onerror = null; el.pause(); el.removeAttribute('src'); el.load(); }catch(e){}
+}
+function freeVoiceSpeak(text, rate, onEnd){
+  if(typeof window.Audio !== 'function') return false;
+  var chunks = speechChunks(cleanSpeakText(text), 180);
+  if(!chunks.length) return false;
+  freeVoiceStop();
+  var ticket = freeVoice.ticket;
+  var speed = Math.min(2, Math.max(0.75, Number(rate) || 1.3));
+  var finished = false;
+  function finish(){
+    if(finished) return;
+    finished = true;
+    ttsLastFormat = 'En ligne · Google';
+    if(onEnd) onEnd();
+  }
+  if(!freeVoice.noted){
+    freeVoice.noted = true;
+    phoneSay('La voix du téléphone n’a pas de moteur ici : Nova lit avec la voix en ligne (Google).');
+    try{ NLOG.info('voix', 'voix en ligne gratuite (Google Traduction), sans clé'); }catch(e){}
+  }
+  function playAt(index, attempt){
+    if(ticket !== freeVoice.ticket || finished) return;
+    if(index >= chunks.length){ finish(); return; }
+    var tries = attempt || 0;
+    var host = FREE_VOICE_HOSTS[Math.min(tries, FREE_VOICE_HOSTS.length - 1)];
+    var el;
+    try{ el = new Audio(freeVoiceUrl(chunks[index], host)); }catch(e){ finish(); return; }
+    freeVoice.el = el;
+    el.preload = 'auto';
+    try{
+      el.playbackRate = speed;
+      el.preservesPitch = true; el.mozPreservesPitch = true; el.webkitPreservesPitch = true;
+    }catch(e){}
+    var done = false;
+    function end(err){
+      if(done || ticket !== freeVoice.ticket) return;
+      done = true;
+      if(freeVoice.timer){ clearTimeout(freeVoice.timer); freeVoice.timer = null; }
+      freeVoice.el = null;
+      try{ el.onended = null; el.onerror = null; }catch(e){}
+      if(err){
+        var code = (el && el.error && el.error.code) || 0;
+        try{ NLOG.warn('voix', 'aucun audio reçu · code ' + code + ' (' +
+          (host.indexOf('googleapis') >= 0 ? 'googleapis' : 'google.com') + ')'); }catch(e){}
+        if(tries + 1 < FREE_VOICE_HOSTS.length){ playAt(index, tries + 1); return; }
+        if(index === 0){
+          phoneSay('La voix en ligne ne répond pas (code ' + code + '). Vérifiez la connexion.');
+          try{ toast('La voix en ligne ne répond pas. Vérifiez la connexion.'); }catch(e){}
+          finish();
+          return;
+        }
+      }
+      playAt(index + 1, 0);
+    }
+    el.onended = function(){ end(false); };
+    el.onerror = function(){ end(true); };
+    freeVoice.timer = setTimeout(function(){ end(true); }, 15000);
+    var p = null;
+    try{ p = el.play(); }catch(e){ end(true); return; }
+    try{ voiceOut.startedAt = Date.now(); }catch(e){}
+    if(p && typeof p.then === 'function'){
+      p.then(function(){ try{ voiceOut.startedAt = Date.now(); }catch(e){} }, function(err){
+        if(String((err && err.name) || '') === 'NotAllowedError'){
+          done = true;
+          if(freeVoice.timer){ clearTimeout(freeVoice.timer); freeVoice.timer = null; }
+          freeVoice.el = null;
+          try{ NLOG.warn('voix', 'son bloqué : toucher l’écran avant la lecture'); }catch(e){}
+          phoneSay('Touchez l’écran, puis appuyez sur le bouton de lecture.');
+          finish();
+          return;
+        }
+        end(true);
+      });
+    }
+  }
+  playAt(0, 0);
+  return true;
+}
+/* speechSynthesis existe partout, mais seul un moteur installe donne des
+   voix. Liste vide = silence : on ne l'appelle pas du tout. */
+function webVoicesReady(){
+  try{ return ('speechSynthesis' in window) && (speechSynthesis.getVoices() || []).length > 0; }catch(e){ return false; }
+}
 function systemSpeak(text, onEnd){
   if(nativeTts()){
     var cleanN = cleanSpeakText(text);
@@ -2817,14 +2959,17 @@ function systemSpeak(text, onEnd){
     nativeSpeak(cleanN, onEnd);
     return;
   }
-  if(!('speechSynthesis' in window)){
-    try{ NLOG.warn('voix', 'voix du telephone absente'); }catch(e){}
-    phoneSay('Cette application n’a pas de voix intégrée. Choisissez « Voix en ligne » dans les réglages.');
+  var clean = cleanSpeakText(text);
+  if(!clean){ if(onEnd) onEnd(); return; }
+  /* Pas de moteur vocal : la voix en ligne par Audio prend le relais tout
+     de suite, sans attendre un onend qui n'arrivera jamais. */
+  if(!webVoicesReady()){
+    try{ NLOG.warn('voix', 'pas de moteur vocal sur cet appareil : voix en ligne'); }catch(e){}
+    if(freeVoiceSpeak(clean, cfg.rate, onEnd)) return;
+    phoneSay('Aucune voix disponible. Vérifiez la connexion, ou choisissez la voix en ligne dans les réglages.');
     if(onEnd) onEnd();
     return;
   }
-  var clean = cleanSpeakText(text);
-  if(!clean){ if(onEnd) onEnd(); return; }
   var over = false;
   function done(){ if(over) return; over = true; if(onEnd) onEnd(); }
   try{
@@ -2980,7 +3125,14 @@ async function cloudTtsBlob(text){
 /* Un telephone sans moteur vocal n'a aucune voix : on le dit clairement. */
 function autoPickEngine(){
   if(cfg.ttsManual) return false;
-  if(phoneAvailable()) return false;
+  if(nativeTts()) return false;
+  /* sans voix installee, la voix en ligne gratuite suffit : elle ne demande
+     aucune cle. On ne bascule sur la cle API que si une cle existe. */
+  if(webVoicesReady()) return false;
+  if(!cloudTtsSpec()){
+    try{ NLOG.warn('voix', 'pas de moteur vocal : voix en ligne gratuite'); }catch(e){}
+    return false;
+  }
   cfg.ttsEngine = 'online';
   saveCfg();
   if($('ttsEngineSel')) $('ttsEngineSel').value = 'online';
@@ -3080,6 +3232,7 @@ function voiceStop(){
   voiceOut.cur = null;
   try{ if(voiceOut.url){ URL.revokeObjectURL(voiceOut.url); voiceOut.url = null; } }catch(e){}
   try{ if(window.speechSynthesis) speechSynthesis.cancel(); }catch(e){}
+  try{ freeVoiceStop(); }catch(e){}
   try{ var nat = nativeTts(); if(nat && nat.stop) nat.stop(); }catch(e){}
   /* les sons déjà calculés restent en cache : une même phrase ne se calcule
      pas deux fois (c'était 2 × 35 s pour un seul clic) */
@@ -4705,8 +4858,8 @@ function fillVoiceSelect(){
       en.textContent = 'La voix vient de ' + (cloudTtsName() || 'un service en ligne') + '. Elle utilise la clé API.';
     }else if(nativeTts()){
       en.textContent = 'La voix vient du moteur vocal Android de l’application : réponse immédiate, sans serveur.';
-    }else if(!phoneAvailable()){
-      en.textContent = 'Cette application n’a pas de voix du téléphone. Choisissez « Voix en ligne » : elle marche dans une application Android.';
+    }else if(!webVoicesReady()){
+      en.textContent = 'Cette application n’a pas de moteur vocal. Nova lit avec la voix en ligne (Google), sans clé : le timbre est un peu robotique.';
     }else{
       en.textContent = 'La voix vient du moteur du téléphone : réponse immédiate, sans serveur.';
     }
