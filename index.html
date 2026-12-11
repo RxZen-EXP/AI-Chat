@@ -6,7 +6,7 @@
      Cette ligne est obligatoire pour la voix en ligne dans l'APK. -->
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.9">
+<meta name="app-version" content="1.10.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -791,18 +791,27 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         <div id="errList"></div>
         <button class="btn sm" id="errClear" style="margin-top:8px">Vider les erreurs</button>
         <h2 style="margin-top:20px">Journal complet</h2>
-        <p class="sec-desc">Chaque erreur est datée, avec son niveau, son module et sa stack. Les clés et jetons sont masqués. Le journal reste sur ce téléphone ; il peut aussi partir vers GitHub par un relais.</p>
+        <p class="sec-desc">Tout est noté : chaque touche, chaque page, chaque message, la dictée, la voix, les erreurs et les réussites. Les clés et jetons sont masqués.</p>
         <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
           <button class="btn sm" id="logExport">Télécharger runtime.log</button>
-          <button class="btn sm" id="logSync">Synchroniser</button>
+          <button class="btn sm" id="logSync">Envoyer sur GitHub</button>
           <button class="btn sm" id="logClear">Vider le journal</button>
         </div>
-        <label class="lbl" for="logUrlInput" style="display:block;margin-top:12px">Adresse du relais GitHub</label>
-        <input id="logUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="https://nova-logs.votre-compte.workers.dev">
-        <label class="lbl" for="logKeyInput" style="display:block;margin-top:8px">Clé du relais</label>
-        <input id="logKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Clé choisie dans le relais">
-        <button class="btn sm" id="logSave" style="margin-top:8px">Enregistrer le relais</button>
+        <label class="lbl" for="ghTokenInput" style="display:block;margin-top:12px">Jeton GitHub</label>
+        <input id="ghTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_… (droit Contents : lecture et écriture)">
+        <label class="lbl" for="ghRepoInput" style="display:block;margin-top:8px">Dépôt</label>
+        <input id="ghRepoInput" type="text" autocomplete="off" spellcheck="false" placeholder="votre-compte/votre-depot">
+        <label class="lbl" for="ghPathInput" style="display:block;margin-top:8px">Fichier du journal</label>
+        <input id="ghPathInput" type="text" autocomplete="off" spellcheck="false" placeholder="logs/nova.log">
+        <label class="lbl" for="ghBranchInput" style="display:block;margin-top:8px">Branche</label>
+        <input id="ghBranchInput" type="text" autocomplete="off" spellcheck="false" placeholder="main">
+        <label class="switch-row" for="ghAutoInput" style="margin-top:10px">
+          <span>Envoyer tout seul après une erreur</span>
+          <span class="switch"><input type="checkbox" id="ghAutoInput"><i></i></span>
+        </label>
+        <button class="btn sm" id="ghSave" style="margin-top:8px">Enregistrer GitHub</button>
         <p class="status" id="logNote">—</p>
+        <p class="sec-desc" style="margin-top:8px">Le jeton reste sur ce téléphone. Il n'est jamais écrit dans le journal ni dans une sauvegarde.</p>
       </section>
 
       <section class="card">
@@ -967,11 +976,11 @@ function lsSet(key, val){
    vers GitHub par un petit relais (voir log-proxy.js) qui garde le jeton.
    Rien ici ne doit jamais faire planter l'appli : tout est enveloppé. */
 var NLOG = (function(){
-  var KEY = 'nova:log', MAX = 400, DEDUP_MS = 15000, PUSH_MS = 20000;
+  var KEY = 'nova:log', MAX = 1500, DEDUP_MS = 15000, PUSH_MS = 20000;
   var buf = [], last = {}, lastPush = 0, timer = null, sending = false;
   try{ var raw = localStorage.getItem(KEY); if(raw) buf = JSON.parse(raw) || []; }catch(e){ buf = []; }
   if(!(buf instanceof Array)) buf = [];
-  var SECRET = /(sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_-]{16,}|hf_[A-Za-z0-9]{8,}|Bearer\s+[A-Za-z0-9._-]+)/g;
+  var SECRET = /(sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_-]{16,}|hf_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer\s+[A-Za-z0-9._-]+)/g;
   var KV = /((?:api[_-]?key|token|password|passwd|secret|authorization|cl[ée])\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)/gi;
   function redact(s){
     s = String(s == null ? '' : s);
@@ -1049,6 +1058,10 @@ function logError(where, err){
   appErrors.push(entry);
   if(appErrors.length > 25) appErrors.shift();
   try{ NLOG.add('ERROR', entry.where, msg, stack); }catch(e){}
+  /* une erreur part tout de suite sur GitHub, si l'utilisateur l'a demandé */
+  try{
+    if(cfg && cfg.ghAuto && cfg.ghToken && typeof ghPushLogs === 'function' && Date.now() - ghLast > 20000) ghPushLogs(true);
+  }catch(e){}
   try{ if(document.getElementById('errList')) renderAppErrors(); }catch(e){}
   try{ if(typeof toast === 'function') toast('Problème : ' + entry.msg.slice(0, 90)); }catch(e){}
   return entry;
@@ -2331,6 +2344,7 @@ function systemPrompt(){
 
 /* ---------- envoi ---------- */
 async function sendMessage(){
+  var tSend = Date.now();
   var text = input.value.trim();
   if(!text && !pendingImage) return;
   var svc = svcById(cfg.service);
@@ -2437,6 +2451,7 @@ async function sendMessage(){
         saveChats(); renderChat();
       });
     }
+    try{ NLOG.info('chat', 'réponse reçue en ' + Math.round((Date.now() - tSend) / 100) / 10 + ' s · ' + reply.length + ' car. · ' + cfg.model); }catch(eL){}
     learnFromTurn(chat.id, svc, key, cfg.model, text, reply);
     summarizeChat(chat, svc, key, cfg.model);
     return { ok:true, reply:reply };
@@ -2446,6 +2461,7 @@ async function sendMessage(){
       var at = chat.messages.indexOf(msg);
       if(at >= 0) chat.messages.splice(at, 1);
     }
+    try{ NLOG.warn('chat', 'échec : ' + ((e && e.message) || 'requête échouée')); }catch(eL){}
     chat.messages.push({ role:'assistant', content:"Erreur : " + (e.message || 'requête échouée'), error:true, at: Date.now() });
     return { ok:false, error:(e.message || 'requête échouée') };
   }finally{
@@ -3226,6 +3242,7 @@ function voiceIdle(){
   });
 }
 function voiceStop(){
+  try{ if(voiceOut && (voiceOut.spoke || voiceOut.busy)) NLOG.info('voix', 'arrêt'); }catch(e){}
   voiceOut.q = [];
   voiceOut.stopped = true;
   voiceOut.mute = false;
@@ -4043,23 +4060,39 @@ if(ttsTestBtn) ttsTestBtn.addEventListener('click', function(){
 });
 /* Une transcription ratée (serveur saturé) est relancée plusieurs fois avant
    d'abandonner : un échec ne doit pas laisser l'utilisateur sans réponse. */
+/* Un moteur saturé ne doit pas bloquer la dictée : on réessaie, puis on
+   passe au moteur suivant si une clé est déjà enregistrée. */
 async function transcribeBlobRetry(blob, onRetry){
-  var last = null;
-  for(var i=0;i<4;i++){
-    try{
-      var t = await transcribeBlob(blob);
-      if(t) return t;
-    }catch(e){ last = e; }
-    if(i < 3){
-      if(onRetry) onRetry(i + 1);
-      await sleepMs(450 + i * 800);
+  var main = sttServiceId();
+  var order = [main];
+  ['groq', 'openai', 'google'].forEach(function(id){
+    if(id !== main && sttKey(id)) order.push(id);
+  });
+  var last = null, n = 0;
+  for(var s=0; s<order.length; s++){
+    var tries = (s === 0 ? 3 : 2);
+    for(var i=0; i<tries; i++){
+      try{
+        var t = await transcribeBlob(blob, order[s]);
+        if(t) return t;
+        last = last || new Error('Le service n’a rien transcrit.');
+      }catch(e){
+        last = e;
+        n++;
+        try{ NLOG.warn('dictee', order[s] + ' essai ' + (i + 1) + '/' + tries + ' : ' + ((e && e.message) || 'erreur')); }catch(e0){}
+      }
+      if(i < tries - 1){
+        if(onRetry) onRetry(n);
+        await sleepMs(500 + i * 900);
+      }
     }
   }
   throw last || new Error('Transcription impossible pour le moment.');
 }
-async function transcribeBlob(blob){
-  var svc = svcById(sttServiceId());
-  var key = sttKey(sttServiceId());
+async function transcribeBlob(blob, onlyService){
+  var svcId = onlyService || sttServiceId();
+  var svc = svcById(svcId);
+  var key = sttKey(svcId);
   if(!svc || !key) throw new Error("Choisissez d'abord un service et une clé dans les paramètres.");
   if(svc.kind === 'google'){
     var data = await blobToBase64(blob);
@@ -4078,8 +4111,8 @@ async function transcribeBlob(blob){
       try{
         var rG = await req(geminiUrl(svc, tries[gi], key), { method:'POST', headers:authHeaders(svc, key), body:JSON.stringify(bodyG) }, 25000);
         if(!rG.ok){
-          lastErr = new Error(errMessage(rG));
-          if(isOverloaded(rG)){ fatal = true; break; }   // saturé : la reprise générale s'en occupe
+          lastErr = new Error('Google AI ' + rG.status + ' : ' + String(errMessage(rG) || '').slice(0, 160));
+          // saturé : on tente quand même le modèle suivant (le chat lit l'audio)
           continue;
         }
         var jG = rG.json || {};
@@ -4089,9 +4122,9 @@ async function transcribeBlob(blob){
         }).join(' ');
         var outG = cleanTranscript(txtG);
         if(outG) return outG;
-      }catch(eG){ lastErr = eG; fatal = true; break; }
+      }catch(eG){ lastErr = eG; continue; }   /* réseau : on essaie le modèle suivant */
     }
-    if(fatal) throw lastErr;
+    if(fatal && lastErr) throw lastErr;
     throw lastErr || new Error('Google AI n’a rien transcrit. Utilisez Groq ou OpenAI.');
   }
   // turbo d'abord : même qualité sur de la voix, deux à trois fois plus rapide
@@ -4106,10 +4139,10 @@ async function transcribeBlob(blob){
       fd.append('prompt', sttHint());
       fd.append('response_format', 'json');
       fd.append('temperature', '0');
-      var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 20000);
+              var rr = await req(svc.base + '/audio/transcriptions', { method:'POST', headers:{ 'Authorization': 'Bearer ' + cleanKey(key) }, body: fd }, 20000);
       if(!rr.ok){
-        lastErr = new Error(errMessage(rr));
-        if(isOverloaded(rr)){ fatalO = true; break; }   // saturé : inutile d'essayer l'autre modèle
+        lastErr = new Error(String(rr.status) + ' : ' + String(errMessage(rr) || '').slice(0, 140));
+        // saturé : on essaie quand même le modèle suivant
         continue;
       }
       return cleanTranscript((rr.json || {}).text || '');
@@ -4155,6 +4188,7 @@ async function startDictation(){
   if(!svc || !key){ openPanel(); toast("Choisissez d'abord un service et une clé."); return; }
   dict.busy = true;
   if(micBtn) micBtn.classList.add('rec');
+  try{ NLOG.info('dictee', 'début · moteur ' + sttServiceId()); }catch(e0){}
   if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
     dict.busy = false; if(micBtn) micBtn.classList.remove('rec');
     showMicHelp();
@@ -4180,7 +4214,13 @@ async function startDictation(){
       try{
         var text = '';
         if(providerCanTranscribe()){
-          try{ text = await transcribeBlobRetry(blob, function(n){ toast('Je réessaie la transcription (' + n + ')…'); }); }catch(e){ text = await recognitionOnce(); }
+          try{ text = await transcribeBlobRetry(blob, function(n){ toast('Je réessaie la transcription (' + n + ')…'); }); }
+          catch(e){
+            /* le moteur du navigateur n'existe pas dans l'APK : on garde
+               l'erreur du fournisseur, elle dit la vraie cause */
+            try{ text = await recognitionOnce(); }
+            catch(e2){ throw new Error('Transcription échouée : ' + ((e && e.message) || 'erreur') + '. Touchez le micro pour réessayer.'); }
+          }
         }else{
           text = await recognitionOnce();
         }
@@ -4397,6 +4437,7 @@ function openPanel(){
   };
   panel.classList.add('open');
   panel.setAttribute('aria-hidden','false');
+  try{ NLOG.info('page', 'réglages ouverts'); }catch(e){}
   fillServiceSelect();
   renderServiceDetail();
   fillModelSelect();
@@ -4415,6 +4456,7 @@ function openPanel(){
 function closePanel(){
   panel.classList.remove('open');
   panel.setAttribute('aria-hidden','true');
+  try{ NLOG.info('page', 'réglages fermés'); }catch(e){}
 }
 var panelBackEl = $('panelBack');
 if(panelBackEl) panelBackEl.addEventListener('click', closePanel);
@@ -4517,6 +4559,7 @@ function setTab(name){
     tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === name);
   }
   styleFoot.hidden = (name !== 'style');
+  try{ NLOG.info('page', 'personnalisation · ' + name); }catch(e){}
 }
 function openCustom(tab){
   styleDraft = cfg.system || '';
@@ -4529,10 +4572,12 @@ function openCustom(tab){
   styleNote.textContent = '';
   customPanel.classList.add('open');
   customPanel.setAttribute('aria-hidden','false');
+  try{ NLOG.info('page', 'personnalisation ouverte'); }catch(e){}
 }
 function closeCustom(){
   customPanel.classList.remove('open');
   customPanel.setAttribute('aria-hidden','true');
+  try{ NLOG.info('page', 'personnalisation fermée'); }catch(e){}
 }
 var customBackEl = $('customBack');
 if(customBackEl) customBackEl.addEventListener('click', closeCustom);
@@ -4798,30 +4843,128 @@ if($('logClear')) $('logClear').addEventListener('click', function(){ reqLog.len
 var errClear = $('errClear');
 if(errClear) errClear.addEventListener('click', function(){ appErrors.length = 0; renderAppErrors(); toast('Erreurs vidées.'); });
 /* ---------- journal : boutons ---------- */
-var logExportBtn = $('logExport'), logSyncBtn = $('logSync'), logClearBtn = $('logClear'), logSaveBtn = $('logSave');
-if($('logUrlInput')) $('logUrlInput').value = cfg.logUrl || '';
-if($('logKeyInput')) $('logKeyInput').value = cfg.logKey || '';
+var logExportBtn = $('logExport'), logSyncBtn = $('logSync'), logClearBtn = $('logClear'), logSaveBtn = $('ghSave');
+if($('ghTokenInput')) $('ghTokenInput').value = cfg.ghToken || '';
+if($('ghRepoInput')) $('ghRepoInput').value = cfg.ghRepo || '';
+if($('ghPathInput')) $('ghPathInput').value = cfg.ghPath || 'logs/nova.log';
+if($('ghBranchInput')) $('ghBranchInput').value = cfg.ghBranch || 'main';
+if($('ghAutoInput')) $('ghAutoInput').checked = !!cfg.ghAuto;
 if(logExportBtn) logExportBtn.addEventListener('click', function(){
   var txt = NLOG.text();
   if(!txt){ toast('Journal vide.'); return; }
   download('runtime.log', txt, 'text/plain');
   toast('Journal téléchargé.');
 });
-if(logSyncBtn) logSyncBtn.addEventListener('click', function(){
-  if(!NLOG.hasEndpoint()){ toast('Renseignez l’adresse du relais.'); return; }
-  NLOG.pushNow();
-  toast('Envoi du journal…');
-});
+if(logSyncBtn) logSyncBtn.addEventListener('click', function(){ ghPushLogs(false); });
+/* Envoi du journal vers GitHub : un fichier texte dans un dépôt, avec le
+   jeton de l'utilisateur. Un seul envoi à la fois. */
+var ghBusy = false, ghLast = 0;
+function ghReady(){
+  return !!(String(cfg.ghToken || '').trim() && String(cfg.ghRepo || '').trim() && String(cfg.ghPath || '').trim());
+}
+function b64utf8(s){
+  var bytes = new TextEncoder().encode(s), bin = '';
+  for(var i=0;i<bytes.length;i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+function ghFetch(url, opts){
+  opts = opts || {};
+  opts.headers = Object.assign({
+    'Authorization': 'Bearer ' + String(cfg.ghToken || '').trim(),
+    'Accept': 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28'
+  }, opts.headers || {});
+  return fetch(url, opts);
+}
+async function ghPushLogs(silent){
+  if(ghBusy) return;
+  if(!ghReady()){ if(!silent) toast('Renseignez le jeton, le dépôt et le fichier.'); return; }
+  var body = NLOG.text();
+  if(!body){ if(!silent) toast('Journal vide.'); return; }
+  var repo = String(cfg.ghRepo).trim().replace(/^\/+|\/+$/g, '');
+  var path = String(cfg.ghPath).trim().replace(/^\/+/, '');
+  var br = String(cfg.ghBranch || 'main').trim() || 'main';
+  ghBusy = true;
+  var noteEl = document.getElementById('logNote');
+  if(noteEl) noteEl.textContent = 'Envoi…';
+  try{
+    var api = 'https://api.github.com/repos/' + repo + '/contents/' + path.split('/').map(encodeURIComponent).join('/');
+    var sha = '';
+    var g = await ghFetch(api + '?ref=' + encodeURIComponent(br));
+    if(g.ok){ var gj = await g.json(); sha = gj.sha || ''; }
+    else if(g.status !== 404){ throw new Error('lecture HTTP ' + g.status); }
+    var put = { message: 'Journal Nova ' + new Date().toISOString().slice(0, 16).replace('T', ' '), content: b64utf8(body), branch: br };
+    if(sha) put.sha = sha;
+    var p = await ghFetch(api, { method:'PUT', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(put) });
+    var pj = {}; try{ pj = await p.json(); }catch(e){}
+    if(!p.ok) throw new Error((pj && pj.message) || ('envoi HTTP ' + p.status));
+    ghLast = Date.now();
+    var cs = String((pj.commit && pj.commit.sha) || '').slice(0, 7);
+    if(noteEl) noteEl.textContent = 'Envoyé sur GitHub · commit ' + cs;
+    if(!silent) toast('Journal envoyé sur GitHub (' + cs + ').');
+    NLOG.info('journal', 'envoyé sur GitHub · ' + cs);
+  }catch(e){
+    var m = (e && e.message) || 'erreur';
+    if(noteEl) noteEl.textContent = 'Envoi impossible : ' + m;
+    if(!silent) toast('Envoi impossible : ' + m);
+    NLOG.warn('journal', 'envoi GitHub impossible : ' + m);
+  }finally{ ghBusy = false; }
+}
 if(logClearBtn) logClearBtn.addEventListener('click', function(){ NLOG.clear(); toast('Journal vidé.'); });
 if(logSaveBtn) logSaveBtn.addEventListener('click', function(){
-  cfg.logUrl = (($('logUrlInput') || {}).value || '').trim();
-  cfg.logKey = (($('logKeyInput') || {}).value || '').trim();
+  cfg.ghToken = (($('ghTokenInput') || {}).value || '').trim();
+  cfg.ghRepo = (($('ghRepoInput') || {}).value || '').trim();
+  cfg.ghPath = (($('ghPathInput') || {}).value || 'logs/nova.log').trim() || 'logs/nova.log';
+  cfg.ghBranch = (($('ghBranchInput') || {}).value || 'main').trim() || 'main';
+  cfg.ghAuto = !!(($('ghAutoInput') || {}).checked);
   saveCfg();
-  NLOG.note(cfg.logUrl ? 'Relais enregistré.' : 'Relais retiré : le journal reste local.');
-  toast('Relais du journal enregistré.');
+  NLOG.note(ghReady() ? 'GitHub enregistré.' : 'GitHub incomplet : le journal reste local.');
+  toast(ghReady() ? 'Journal GitHub enregistré.' : 'Renseignez le jeton, le dépôt et le fichier.');
+});
+/* Chaque touche et chaque changement de réglage entre dans le journal.
+   Certains boutons (micro, envoyer) répondent à pointerdown et bloquent le
+   click : on note les deux, sans doublon. */
+var lastTouchLog = { name:'', at:0 };
+function logTouch(ev){
+  try{
+    var t = ev && ev.target;
+    var el = t && t.closest ? t.closest('button,a,[data-tab],.switch,.seg-btn,.msg,.card h2') : null;
+    if(!el) return;
+    var name = el.id || el.getAttribute('aria-label') ||
+      (el.getAttribute('data-tab') ? 'onglet ' + el.getAttribute('data-tab') : '') ||
+      (el.textContent || '').trim().slice(0, 40);
+    name = name || 'sans nom';
+    if(name === lastTouchLog.name && Date.now() - lastTouchLog.at < 500) return;
+    lastTouchLog = { name:name, at:Date.now() };
+    NLOG.info('touche', name);
+  }catch(e){}
+}
+document.addEventListener('pointerdown', logTouch, true);
+document.addEventListener('click', function(ev){
+  try{
+    var t = ev && ev.target;
+    var el = t && t.closest ? t.closest('button,a,[data-tab],.switch,.seg-btn,.msg,.card h2') : null;
+    if(!el) return;
+    var name = el.id || el.getAttribute('aria-label') ||
+      (el.getAttribute('data-tab') ? 'onglet ' + el.getAttribute('data-tab') : '') ||
+      (el.textContent || '').trim().slice(0, 40);
+    NLOG.info('touche', name || 'sans nom');
+  }catch(e){}
+}, true);
+document.addEventListener('change', function(ev){
+  try{
+    var t = ev && ev.target;
+    if(!t || !t.id) return;
+    var v = String(t.value == null ? (t.checked ? 'oui' : 'non') : t.value).slice(0, 40);
+    NLOG.info('reglage', t.id + ' = ' + v);
+  }catch(e){}
 });
 renderAppErrors();
 loadPhoneVoices(true);
+try{
+  NLOG.info('app', 'démarrage · v' + VERSION + ' · ' + (isWebView() ? 'WebView' : 'navigateur') +
+    ' · journal ' + (ghReady() ? 'GitHub prêt' : 'local'));
+}catch(e){}
 
 function fillVoiceSelect(){
   var vs = $('voiceSelect'), rs = $('rateSelect');
