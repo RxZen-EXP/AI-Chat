@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.9.4">
+<meta name="app-version" content="1.9.5">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -735,6 +735,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         <div class="select"><select id="voiceSelect" aria-label="Voix de Nova"></select></div>
         <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:8px">
           <button class="btn sm" id="voiceRefresh">Actualiser les voix</button>
+          <button class="btn sm" id="voiceInstall" hidden>Installer des voix</button>
         </div>
         <p class="status" id="voiceNote"></p>
         <label class="lbl" for="rateSelect" style="display:block;margin-top:12px">Débit de la voix</label>
@@ -2640,10 +2641,25 @@ function nativeVoices(){
       var it = arr[i] || {};
       if(!it.name) continue;
       out.push({ name:String(it.name), lang:String(it.lang || 'fr-FR'),
+                 quality:String(it.quality || ''),
                  localService: it.local !== false, voiceURI:'app:' + it.name });
     }
   }catch(e){ return []; }
   return out;
+}
+function nativeVoiceTools(){
+  var b = nativeTts();
+  if(!b) return false;
+  try{ return typeof b.openSettings === 'function' || typeof b.installVoices === 'function'; }catch(e){ return false; }
+}
+function openVoiceSettings(){
+  var b = nativeTts();
+  if(!b){ toast('Cette page n’a pas de pont vocal : choisissez la voix en ligne.'); return; }
+  try{
+    if(typeof b.openSettings === 'function') b.openSettings();
+    else if(typeof b.installVoices === 'function') b.installVoices();
+    toast('Écran des voix Android ouvert.');
+  }catch(e){ toast('Impossible d’ouvrir les voix Android.'); }
 }
 function phoneAvailable(){
   if(nativeTts()) return true;
@@ -2742,6 +2758,7 @@ function nativeSpeak(text, onEnd){
     if(over) return;
     over = true;
     delete nativeWaiting[id];
+    delete nativeWaiting[''];
     if(!ok){
       phoneVoiceFail = why || 'erreur';
       try{ NLOG.warn('voix', 'voix de l’application en echec (' + phoneVoiceFail + ')'); }catch(e){}
@@ -2756,18 +2773,42 @@ function nativeSpeak(text, onEnd){
   var pitch = Math.min(2, Math.max(0.5, Number(cfg.pitch) || 1));
   try{
     if(nat.stop) nat.stop();
-    nat.speak(text, lang, String(rate), String(pitch), id);
+    var sent = false;
+    /* un pont simple (3 arguments) ne lit pas l'identifiant : on l'appelle
+       directement. Un pont natif annonce 0 argument : on tente le suivi. */
+    var arity = 0;
+    try{ arity = Number(nat.speak.length) || 0; }catch(eA){ arity = 0; }
+    if(arity >= 1 && arity < 5){ sent = false; }
+    else { try{ nat.speak(text, lang, String(rate), String(pitch), id); sent = true; }catch(eRich){ sent = false; } }
+    if(!sent){
+      /* interface courte : speak(texte, débit, hauteur). La fin de la phrase
+         arrive par onEnd('') ou par une estimation selon le nombre de mots. */
+      nativeWaiting[''] = done;
+      nat.speak(text, String(rate), String(pitch));
+      try{ voiceOut.startedAt = Date.now(); }catch(eS){}
+      var words = text.split(/\s+/).length;
+      var ms = 1200 + Math.round(words / (rate * 2.6) * 1000);
+      setTimeout(function(){ done(true); }, Math.min(30000, ms));
+    }
     try{ NLOG.info('voix', 'voix de l’application : ' + (v ? v.name : lang)); }catch(e){}
   }catch(e){
     done(false, (e && e.message) || 'appel refusé');
   }
 }
 try{
-  window.NovaTTSBridge = {
+  var bridgeHooks = {
     onStart: function(id){ try{ voiceOut.startedAt = Date.now(); }catch(e){} },
-    onEnd: function(id){ var d = nativeWaiting[id]; if(d) d(true); },
-    onError: function(id, why){ var d = nativeWaiting[id]; if(d) d(false, String(why || 'erreur')); }
+    onEnd: function(id){
+      var d = nativeWaiting[id] || nativeWaiting[''];
+      if(d) d(true);
+    },
+    onError: function(id, why){
+      var d = nativeWaiting[id] || nativeWaiting[''];
+      if(d) d(false, String(why || 'erreur'));
+    }
   };
+  window.AndroidTTSBridge = bridgeHooks;
+  window.NovaTTSBridge = bridgeHooks;
 }catch(e){}
 function systemSpeak(text, onEnd){
   if(nativeTts()){
@@ -4630,14 +4671,13 @@ function fillVoiceSelect(){
         items.forEach(function(v){
           var o = document.createElement('option');
           o.value = v.voiceURI || v.name;
-          o.textContent = v.name + ' — ' + v.lang + (v.localService ? ' · hors ligne' : ' · réseau');
+          o.textContent = v.name + ' — ' + v.lang + (v.quality ? ' · ' + v.quality : '') + (v.localService ? ' · hors ligne' : ' · réseau');
           og.appendChild(o);
         });
         vs.appendChild(og);
       }
       group('Français', fr);
-      group('Autres langues', other);
-      var want = cfg.ttsVoiceId || '', match = null;
+      group('Autres langues', other);      var want = cfg.ttsVoiceId || '', match = null;
       if(want){
         for(var i=0;i<list.length;i++){
           if(list[i].voiceURI === want || list[i].name === want){ match = list[i]; break; }
@@ -4650,8 +4690,12 @@ function fillVoiceSelect(){
     if(vn){
       vn.textContent = list.length
         ? (list.length + (list.length > 1 ? ' voix trouvées' : ' voix trouvée') + '. Les voix françaises et hors ligne sont en tête.')
-        : 'La liste est vide : Nova lit quand même avec le moteur du téléphone.';
+        : (nativeTts()
+            ? 'Aucune voix trouvée. Touchez « Installer des voix » pour ouvrir les voix Android.'
+            : 'La liste est vide : Nova lit quand même avec le moteur du téléphone.');
     }
+    var vi = $('voiceInstall');
+    if(vi) vi.hidden = !nativeVoiceTools();
   }
   var es = $('ttsEngineSel');
   if(es) es.value = cfg.ttsEngine === 'online' ? 'online' : 'phone';
@@ -4691,6 +4735,7 @@ if($('voiceRefresh')) $('voiceRefresh').addEventListener('click', function(){
   warmPhoneVoices();
   toast('Liste des voix actualisée.');
 });
+if($('voiceInstall')) $('voiceInstall').addEventListener('click', openVoiceSettings);
 var ttsEngineSel = $('ttsEngineSel');
 if(ttsEngineSel) ttsEngineSel.addEventListener('change', function(){
   cfg.ttsEngine = this.value === 'online' ? 'online' : 'phone';
