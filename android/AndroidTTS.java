@@ -49,19 +49,55 @@ public class AndroidTTS implements TextToSpeech.OnInitListener {
   private TextToSpeech tts;
   private Voice frVoice;
   private boolean ready = false;
+  private boolean fallbackTried = false;
+  private String enginePkg = "";
 
   public AndroidTTS(Context context, WebView web) {
     this.ctx = context.getApplicationContext();
     this.web = web;
-    this.tts = new TextToSpeech(this.ctx, this);
+    startEngine(preferSamsung());
+  }
+
+  /* La voix Samsung est celle du telephone : c'est le moteur prefere de
+     l'utilisateur. S'il n'est pas installe, le moteur par defaut prend le
+     relais. Le nom du paquet est "com.samsung.android.tts". */
+  private static String preferSamsung() {
+    try {
+      if (Build.VERSION.SDK_INT >= 14) {
+        for (TextToSpeech.EngineInfo e : TextToSpeech.getEngines()) {
+          if (e != null && "com.samsung.android.tts".equals(e.name)) return e.name;
+        }
+      }
+    } catch (Exception ignored) {}
+    return "";
+  }
+
+  private void startEngine(String pkg) {
+    enginePkg = pkg == null ? "" : pkg;
+    try {
+      tts = enginePkg.length() > 0
+        ? new TextToSpeech(ctx, this, enginePkg)
+        : new TextToSpeech(ctx, this);
+    } catch (Exception e) {
+      tts = null;
+      if (enginePkg.length() > 0 && !fallbackTried) { fallbackTried = true; startEngine(""); }
+    }
   }
 
   @Override
   public void onInit(int status) {
-    if (status != TextToSpeech.SUCCESS) return;
+    if (status != TextToSpeech.SUCCESS) {
+      /* moteur Samsung absent ou sans donnees : on essaie le moteur par defaut */
+      if (!fallbackTried) { fallbackTried = true; startEngine(""); }
+      return;
+    }
     ready = true;
     try { tts.setOnUtteranceProgressListener(listener); } catch (Exception ignored) {}
     loadVoices();
+  }
+
+  private String engineLabel() {
+    return enginePkg.indexOf("samsung") >= 0 ? "Samsung" : "Android";
   }
 
   private final UtteranceProgressListener listener = new UtteranceProgressListener() {
@@ -96,7 +132,9 @@ public class AndroidTTS implements TextToSpeech.OnInitListener {
       } else {
         tts.setLanguage(Locale.FRENCH);
       }
-      tts.setSpeechRate(1.3f);
+      /* un peu plus rapide, mais sans toucher a la hauteur : le moteur
+         Samsung garde son timbre et parle plus vite. */
+      tts.setSpeechRate(1.4f);
       tts.setPitch(1f);
     } catch (Exception ignored) {}
   }
@@ -143,6 +181,7 @@ public class AndroidTTS implements TextToSpeech.OnInitListener {
         o.put("name", v.getName());
         o.put("lang", v.getLocale().toLanguageTag());
         o.put("local", !v.isNetworkConnectionRequired());
+        o.put("engine", engineLabel());
         String q = quality(v);
         if (q.length() > 0) o.put("quality", q);
         arr.put(o);
@@ -155,6 +194,7 @@ public class AndroidTTS implements TextToSpeech.OnInitListener {
         o.put("name", "Voix du téléphone");
         o.put("lang", "fr-FR");
         o.put("local", true);
+        o.put("engine", engineLabel());
         arr.put(o);
       } catch (Exception ignored) {}
     }
