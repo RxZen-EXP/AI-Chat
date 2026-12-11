@@ -2466,8 +2466,8 @@ async function learnFromTurn(chatId, svc, key, model, userText, reply){
     var m = clean.match(/\{[\s\S]*\}/);
     if(!m) return;
     var data = JSON.parse(m[0]);
-    var durable = Array.isArray(data.durable) ? data.durable : [];
-    var temporary = Array.isArray(data.temporary) ? data.temporary : [];
+    var durable = (Array.isArray(data.durable) ? data.durable : []).filter(function(t){ return t && (typeof t === 'string' || typeof t === 'number'); });
+    var temporary = (Array.isArray(data.temporary) ? data.temporary : []).filter(function(t){ return t && (typeof t === 'string' || typeof t === 'number'); });
     var chat = chatById(chatId);
     if(!chat) return;
     if(!chat.topics) chat.topics = [];
