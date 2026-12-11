@@ -6,7 +6,7 @@
      Cette ligne est obligatoire pour la voix en ligne dans l'APK. -->
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="app-version" content="1.10.0">
+<meta name="app-version" content="1.11.0">
 <meta name="theme-color" content="#07060b">
 <title>Nova</title>
 <style>
@@ -472,6 +472,8 @@ textarea{resize:vertical;min-height:96px;font-size:14px;line-height:1.5}
 #input{font-size:calc(14.5px * var(--fs))}
 @media (max-width:520px){ .bubble{font-size:calc(14px * var(--fs))} }
 .msg-time{font-size:10.5px;color:#7d7699;align-self:center;margin-left:2px;white-space:nowrap}
+.pending-tag{font-size:10px;color:#fcd34d;align-self:center;margin-left:4px;white-space:nowrap}
+.msg.user .bubble.pending{opacity:.72;box-shadow:none;border:1px dashed rgba(255,255,255,.35)}
 .seg{
   display:flex;gap:6px;padding:4px;border-radius:12px;
   background:rgba(255,255,255,.03);border:1px solid var(--line-soft);
@@ -579,6 +581,30 @@ html[data-theme="light"] .seg-btn{color:#5c5379}
 html[data-theme="light"] .seg-btn.on{background:linear-gradient(135deg,#7c3aed,#6d28d9);color:#fff;box-shadow:none}
 html[data-theme="light"] #jumpBtn{background:#fff;color:#4c1d95;box-shadow:0 10px 26px rgba(60,30,140,.18)}
 html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
+/* ---------- nouveautés 1.11 : quota, hors-ligne, exports ---------- */
+#quotaPill{
+  position:fixed;top:12px;right:12px;z-index:21;height:42px;max-width:170px;
+  display:flex;align-items:center;gap:7px;padding:0 12px;border-radius:999px;
+  background:rgba(17,14,26,.86);border:1px solid var(--line);color:#d9d2ee;
+  font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;
+  box-shadow:0 8px 24px rgba(0,0,0,.4);backdrop-filter:blur(12px);
+}
+#quotaPill[hidden]{display:none}
+#quotaPill .qp-dot{width:7px;height:7px;border-radius:50%;background:#34d399;flex:0 0 auto}
+#quotaPill.warn .qp-dot{background:#fbbf24}
+#quotaPill.bad .qp-dot{background:#f87171}
+#quotaPill.warn{border-color:rgba(251,191,36,.4)}
+#quotaPill.bad{border-color:rgba(248,113,113,.45)}
+#quotaPill span{overflow:hidden;text-overflow:ellipsis}
+.quota-line{margin-top:12px;font-size:13px;color:#e2dcf3;line-height:1.5;word-break:break-word}
+.quota-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid var(--line-soft);margin-top:10px;overflow:hidden}
+.quota-bar[hidden]{display:none}
+.quota-bar i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#34d399,#a855f7);transition:width .3s}
+.quota-bar.low i{background:linear-gradient(90deg,#fbbf24,#f87171)}
+html[data-theme="light"] #quotaPill{background:rgba(255,255,255,.92);color:#2c2440;box-shadow:0 8px 24px rgba(60,30,140,.14)}
+html[data-theme="light"] .quota-line{color:#2c2440}
+html[data-theme="light"] .quota-bar{background:#f2eefb}
+
 /* barre de chargement du modèle vocal */
 </style>
 </head>
@@ -598,6 +624,10 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
 
 <button class="icon-btn" id="menuBtn" aria-label="Ouvrir le menu" aria-expanded="false">
   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+</button>
+
+<button id="quotaPill" type="button" aria-label="Quota IA" title="Quota IA" hidden>
+  <i class="qp-dot" aria-hidden="true"></i><span id="quotaPillText">Quota</span>
 </button>
 
 <aside id="drawer" aria-hidden="true" aria-label="Menu">
@@ -705,6 +735,15 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         </div>
       </section>
 
+      <section class="card" id="quotaCard">
+        <h2>Quota IA</h2>
+        <p class="sec-desc">Nova lit les en-têtes de quota du fournisseur après chaque appel. Le chiffre se met à jour tout seul. Si le fournisseur ne donne pas de limite, Nova affiche le nombre d'appels de la dernière minute.</p>
+        <div class="quota-line" id="quotaNote">—</div>
+        <div class="quota-bar" id="quotaBar" hidden><i id="quotaFill"></i></div>
+        <p class="status" id="quotaVoiceNote">—</p>
+        <p class="status" id="quotaHint">La mémoire et le résumé ajoutent des appels en arrière-plan : ils comptent dans le quota.</p>
+      </section>
+
       <section class="card">
         <h2>Voix</h2>
         <p class="sec-desc">Dictez vos messages avec le micro, et faites lire les réponses de Nova.</p>
@@ -795,7 +834,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
           <button class="btn sm" id="logExport">Télécharger runtime.log</button>
           <button class="btn sm" id="logSync">Envoyer sur GitHub</button>
-          <button class="btn sm" id="logClear">Vider le journal</button>
+          <button class="btn sm" id="logNovaClear">Vider le journal</button>
         </div>
         <label class="lbl" for="ghTokenInput" style="display:block;margin-top:12px">Jeton GitHub</label>
         <input id="ghTokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_… (droit Contents : lecture et écriture)">
@@ -819,6 +858,7 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
         <p class="sec-desc">Exportez vos conversations, votre mémoire et vos réglages dans un fichier JSON. La clé API n'est jamais incluse : après un import, recollez-la une fois.</p>
         <div class="row-actions" style="justify-content:flex-start;flex-wrap:wrap">
           <button class="btn sm" id="exportBtn">Exporter</button>
+          <button class="btn sm" id="exportMdBtn">Discussions en Markdown</button>
           <button class="btn sm" id="importBtn">Importer</button>
           <button class="btn sm" id="wipeBtn">Tout effacer</button>
         </div>
@@ -905,9 +945,15 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
 
       <div id="tab-memory" hidden>
         <section class="card">
-          <h2>Mémoire</h2>
-          <p class="sec-desc">Nova retient ce qui est durable : vos passions, vos projets, vos goûts. Ce qui est passager (un repas, une humeur du jour) reste dans la conversation et n'est pas enregistré. Une information qui revient dans plusieurs conversations est considérée comme importante.</p>
+          <div class="card-head">
+            <div>
+              <h2>Mémoire</h2>
+              <p class="sec-desc" style="margin-bottom:0">Nova retient ce qui est durable : vos passions, vos projets, vos goûts. Ce qui est passager (un repas, une humeur du jour) reste dans la conversation et n'est pas enregistré. Une information qui revient dans plusieurs conversations est considérée comme importante. Les doublons sont fusionnés.</p>
+            </div>
+            <button class="btn sm" id="memExport" type="button">Exporter (.md)</button>
+          </div>
           <div class="list" id="memoryList"></div>
+          <p class="status" id="memNote"></p>
         </section>
       </div>
     </div>
@@ -960,26 +1006,29 @@ html[data-theme="light"] #toast{background:#241a3c;color:#efe9ff}
 
 var VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '0.0.0';
 var OWNER = 'RxZen-EXP', REPO = 'AI-Chat', FILE = 'index.html', BRANCH = 'main';
-var K = { cfg:'nova:config', chats:'nova:chats', cur:'nova:current', self:'aichat:self', mem:'nova:memory', me:'nova:me' };
+var K = { cfg:'nova:config', chats:'nova:chats', cur:'nova:current', self:'aichat:self', mem:'nova:memory', me:'nova:me',
+          cache:'nova:cache', outbox:'nova:outbox', quota:'nova:quota' };
 
 /* ---------- stockage ---------- */
 function lsGet(key, fb){
   try{ var v = localStorage.getItem(key); return v ? JSON.parse(v) : fb; }catch(e){ return fb; }
 }
 function lsSet(key, val){
-  try{ localStorage.setItem(key, JSON.stringify(val)); }catch(e){}
+  try{ localStorage.setItem(key, JSON.stringify(val)); return true; }catch(e){ return false; }
 }
 
 /* ---------- journal : erreurs et événements critiques ----------
    Le navigateur ne peut pas écrire un fichier sur le téléphone. Le journal
-   vit donc dans localStorage, se télécharge en runtime.log, et peut partir
-   vers GitHub par un petit relais (voir log-proxy.js) qui garde le jeton.
+   vit donc dans localStorage, se télécharge en runtime.log, et part vers
+   GitHub avec le jeton de l'utilisateur (Réglages → Journal).
    Rien ici ne doit jamais faire planter l'appli : tout est enveloppé. */
 var NLOG = (function(){
   var KEY = 'nova:log', MAX = 1500, DEDUP_MS = 15000, PUSH_MS = 20000;
   var buf = [], last = {}, lastPush = 0, timer = null, sending = false;
   try{ var raw = localStorage.getItem(KEY); if(raw) buf = JSON.parse(raw) || []; }catch(e){ buf = []; }
   if(!(buf instanceof Array)) buf = [];
+  /* une entrée abîmée ne doit pas casser le journal au démarrage */
+  buf = buf.filter(function(e){ return e && typeof e === 'object' && e.t && e.msg; }).slice(-MAX);
   var SECRET = /(sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_-]{16,}|hf_[A-Za-z0-9]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|Bearer\s+[A-Za-z0-9._-]+)/g;
   var KV = /((?:api[_-]?key|token|password|passwd|secret|authorization|cl[ée])\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)/gi;
   function redact(s){
@@ -995,20 +1044,23 @@ var NLOG = (function(){
   }
   function save(){ try{ localStorage.setItem(KEY, JSON.stringify(buf.slice(-MAX))); }catch(e){} }
   function note(t){ try{ var el = document.getElementById('logNote'); if(el) el.textContent = t; }catch(e){} }
-  function endpoint(){ return (cfg && cfg.logUrl) ? String(cfg.logUrl) : ''; }
+  /* L'ancien relais Cloudflare (cfg.logUrl) n'est plus utilisé : les logs
+     partent seulement vers GitHub, quand l'utilisateur le demande. */
+  function endpoint(){ return ''; }
   function add(lvl, mod, msg, stack){
     try{
       var now = Date.now(), m = redact(msg), st = stack ? redact(stack) : '';
       var sig = lvl + '|' + mod + '|' + m.slice(0, 120);
       var prev = last[sig];
-      if(prev && now - prev.at < DEDUP_MS && buf[prev.i]){
-        prev.at = now; buf[prev.i].n = (buf[prev.i].n || 1) + 1; save();
-        return buf[prev.i];
+      if(prev && now - prev.at < DEDUP_MS && prev.e && buf.indexOf(prev.e) >= 0){
+        prev.at = now; prev.e.n = (prev.e.n || 1) + 1; save();
+        return prev.e;
       }
       var e = { t: iso(now), lvl: lvl, mod: String(mod || 'app').slice(0, 80), msg: m, stack: st, n: 1 };
       buf.push(e);
       if(buf.length > MAX) buf = buf.slice(-MAX);
-      last[sig] = { at: now, i: buf.length - 1 };
+      /* on garde l'ENTRÉE elle-même : un indice devient faux après le ménage */
+      last[sig] = { at: now, e: e };
       save();
       schedulePush();
       return e;
@@ -1270,6 +1322,7 @@ async function pollRemote(){
        et le serveur répond 304 (quelques octets) si le fichier n'a pas bougé.
        Si la revalidation échoue, on retente sur une URL horodatée. */
     var r = await fetch(RAW_URL, { cache:'no-cache', headers:{ 'Accept':'text/plain' } });
+    if(r.status === 304){ ok = true; return; }   /* rien n'a bougé : pas de téléchargement */
     if(!r.ok){
       r = await fetch(RAW_URL + '?t=' + Date.now(), { cache:'no-store', headers:{ 'Accept':'text/plain' } });
     }
@@ -1456,6 +1509,7 @@ async function req(url, opts, ms){
   var timer = setTimeout(function(){ timedOut = true; try{ ctrl.abort(); }catch(e){} }, ms || 30000);
   try{
     var r = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+    noteQuota(url, r.headers, r.status);
     var text = await r.text();
     var json = null;
     try{ json = JSON.parse(text); }catch(e){}
@@ -1463,6 +1517,7 @@ async function req(url, opts, ms){
     return { ok:r.ok, status:r.status, text:text, json:json };
   }catch(e){
     logReq(url, 0, timedOut ? 'délai dépassé' : ((e && e.name) || 'réseau'));
+    noteQuota(url, null, 0);
     // certains navigateurs transforment une requête interrompue en TypeError :
     // on distingue explicitement le délai dépassé d'un vrai blocage réseau/CORS
     if(timedOut){
@@ -1771,35 +1826,42 @@ async function chatStream(svc, key, model, history, system, maxTokens, onDelta){
   try{
     var r = await fetch(url, { method:'POST', headers:headers, body:JSON.stringify(body), signal:ctrl.signal });
     logReq(url, r.status, r.ok ? '' : 'refus');
+    noteQuota(url, r.headers, r.status);
     if(!r.ok || !r.body) throw new Error('flux indisponible (' + r.status + ')');
     var reader = r.body.getReader(), dec = new TextDecoder(), rest = '';
+    /* une seule fonction de lecture : le dernier morceau après la boucle
+       passe aussi, même sans retour à la ligne final. */
+    function eat(line){
+      line = String(line || '').trim();
+      if(line.indexOf('data:') !== 0) return;
+      var payload = line.slice(5).trim();
+      if(!payload || payload === '[DONE]') return;
+      var j = null;
+      try{ j = JSON.parse(payload); }catch(e){ return; }
+      var piece = '';
+      if(svc.kind === 'google'){
+        var cand = (j.candidates || [])[0] || {};
+        piece = (((cand.content || {}).parts) || []).map(function(p){ return p.text || ''; }).join('');
+      }else if(svc.kind === 'anthropic'){
+        if(j.type === 'content_block_delta' && j.delta) piece = j.delta.text || '';
+      }else{
+        piece = (((j.choices || [])[0] || {}).delta || {}).content || '';
+      }
+      if(piece){ full += piece; if(onDelta) onDelta(piece); }
+    }
     for(;;){
       var rd = await reader.read();
       if(rd.done) break;
       rest += dec.decode(rd.value, { stream:true });
       var lines = rest.split('\n');
       rest = lines.pop();
-      for(var i=0;i<lines.length;i++){
-        var line = lines[i].trim();
-        if(line.indexOf('data:') !== 0) continue;
-        var payload = line.slice(5).trim();
-        if(!payload || payload === '[DONE]') continue;
-        var j = null;
-        try{ j = JSON.parse(payload); }catch(e){ continue; }
-        var piece = '';
-        if(svc.kind === 'google'){
-          var cand = (j.candidates || [])[0] || {};
-          piece = (((cand.content || {}).parts) || []).map(function(p){ return p.text || ''; }).join('');
-        }else if(svc.kind === 'anthropic'){
-          if(j.type === 'content_block_delta' && j.delta) piece = j.delta.text || '';
-        }else{
-          piece = (((j.choices || [])[0] || {}).delta || {}).content || '';
-        }
-        if(piece){ full += piece; if(onDelta) onDelta(piece); }
-      }
+      for(var i=0;i<lines.length;i++) eat(lines[i]);
     }
+    rest += dec.decode();
+    if(rest.trim()) eat(rest);
   }catch(e){
     logReq(url, 0, (e && e.name) || 'réseau');
+    noteQuota(url, null, 0);
     throw e;
   }finally{ clearTimeout(timer); }
   if(!full.trim()) throw new Error('réponse vide');
@@ -1829,6 +1891,19 @@ if(!(cfg.pitch >= 0.5)) cfg.pitch = 1;
 if(!cfg.ttsVoiceId) cfg.ttsVoiceId = '';
 var chats = lsGet(K.chats, []) || [];
 var currentId = lsGet(K.cur, null);
+/* Cache hors-ligne : une copie légère des derniers messages. Elle sert si la
+   sauvegarde principale manque ou si l'appli démarre sans réseau. */
+var cacheRestored = false;
+if(!chats.length){
+  var savedCache = lsGet(K.cache, null);
+  if(savedCache && Array.isArray(savedCache.chats) && savedCache.chats.length){
+    chats = savedCache.chats.filter(function(c){ return c && c.id && Array.isArray(c.messages); });
+    if(chats.length){
+      cacheRestored = true;
+      if(savedCache.currentId && chatById(savedCache.currentId)) currentId = savedCache.currentId;
+    }
+  }
+}
 var memory = lsGet(K.mem, []) || [];
 var aboutMe = lsGet(K.me, []) || [];
 var reqLog = [];
@@ -1849,7 +1924,52 @@ function restoreDraft(){
   resizeInput(); updateSendState();
 }
 function saveCfg(){ lsSet(K.cfg, cfg); }
-function saveChats(){ lsSet(K.chats, chats); lsSet(K.cur, currentId); }
+/* Le stockage du téléphone a une limite. Si l'écriture échoue (photos trop
+   lourdes), on retire d'abord les photos les plus anciennes, puis on prévient.
+   Mieux vaut perdre une photo que toutes les conversations. */
+var storageWarnedAt = 0;
+function trimChatsForStorage(){
+  var n = 0;
+  var order = chats.slice().sort(function(a,b){ return (a.updatedAt||0) - (b.updatedAt||0); });
+  for(var i=0;i<order.length && n<80;i++){
+    var ms = order[i].messages || [];
+    for(var j=0;j<ms.length && n<80;j++){
+      if(ms[j].img){ delete ms[j].img; ms[j].imgDropped = true; n++; }
+      if(ms[j].content && String(ms[j].content).length > 20000){ ms[j].content = String(ms[j].content).slice(0,20000) + '\n…'; n++; }
+    }
+  }
+  return n;
+}
+function saveChats(){
+  if(!lsSet(K.chats, chats)){
+    var n = trimChatsForStorage();
+    if(n && lsSet(K.chats, chats)){
+      try{ NLOG.warn('stockage', 'photos retirées pour faire de la place (' + n + ')'); }catch(e){}
+    }else if(Date.now() - storageWarnedAt > 30000){
+      storageWarnedAt = Date.now();
+      try{ NLOG.warn('stockage', 'mémoire du téléphone pleine : sauvegarde impossible'); }catch(e){}
+      try{ toast('Stockage du téléphone plein : exportez puis effacez d’anciennes discussions.'); }catch(e){}
+    }
+  }
+  lsSet(K.cur, currentId);
+  cacheRecent();
+}
+/* Copie légère : texte des 30 derniers messages de 8 conversations, sans
+   photo, pour rester petite et rapide à relire hors ligne. */
+function cacheRecent(){
+  try{
+    var list = chats.slice().sort(function(a,b){ return (b.updatedAt||0) - (a.updatedAt||0); }).slice(0,8).map(function(c){
+      return {
+        id:c.id, title:c.title, updatedAt:c.updatedAt,
+        messages:(c.messages||[]).slice(-30).map(function(m){
+          return { role:m.role, content:String(m.content||'').slice(0,4000), at:m.at,
+                   error:!!m.error, pending:!!m.pending, imgDropped:!!m.img };
+        })
+      };
+    });
+    lsSet(K.cache, { at:Date.now(), currentId:currentId, chats:list });
+  }catch(e){}
+}
 function currentChat(){
   for(var i=0;i<chats.length;i++){ if(chats[i].id === currentId) return chats[i]; }
   return null;
@@ -1918,9 +2038,12 @@ if(customBtnEl) customBtnEl.addEventListener('click', function(){ closeDrawer();
 var hOpen = null;
 function historyMatch(c, q){
   if(!q) return true;
-  if(String(c.title || '').toLowerCase().indexOf(q) >= 0) return true;
+  var nq = normalize(q);
+  if(!nq) return true;
+  /* insensible aux accents : « resume » trouve « résumé » */
+  if(normalize(c.title || '').indexOf(nq) >= 0) return true;
   return (c.messages || []).some(function(m){
-    return String(m.content || '').toLowerCase().indexOf(q) >= 0;
+    return normalize(m.content || '').indexOf(nq) >= 0;
   });
 }
 function renderHistory(){
@@ -2009,6 +2132,11 @@ function renderHistory(){
       toast(c.pin ? 'Conversation épinglée.' : 'Conversation détachée.');
     });
 
+    var md = document.createElement('button');
+    md.type = 'button';
+    md.textContent = 'Markdown';
+    md.addEventListener('click', function(){ exportChatMd(c); });
+
     var dl = document.createElement('button');
     dl.type = 'button';
     dl.textContent = 'Télécharger';
@@ -2021,6 +2149,7 @@ function renderHistory(){
     acts.appendChild(pin);
     acts.appendChild(rn);
     acts.appendChild(sh);
+    acts.appendChild(md);
     acts.appendChild(dl);
     acts.appendChild(de);
     row.appendChild(b);
@@ -2037,7 +2166,7 @@ function renderChat(){
   messagesEl.innerHTML = '';
   if(!chat || !chat.messages.length){ emptyEl.style.display = ''; return; }
   emptyEl.style.display = 'none';
-  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i, m.acts, m.img, m.at)); });
+  chat.messages.forEach(function(m, i){ messagesEl.appendChild(messageNode(m.role, m.content, m.error, i, m.acts, m.img, m.at, m.pending)); });
   scrollToBottom();
 }
 function fmtClock(ts){
@@ -2047,7 +2176,7 @@ function fmtClock(ts){
     return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
   }catch(e){ return ''; }
 }
-function messageNode(role, text, isError, idx, actList, img, at){
+function messageNode(role, text, isError, idx, actList, img, at, pending){
   var row = document.createElement('div');
   row.className = 'msg ' + (role === 'user' ? 'user' : 'bot') + (role === 'user' ? '' : ' with-actions');
   if(role !== 'user'){
@@ -2056,7 +2185,7 @@ function messageNode(role, text, isError, idx, actList, img, at){
     row.appendChild(av);
   }
   var b = document.createElement('div');
-  b.className = 'bubble' + (isError ? ' error' : '');
+  b.className = 'bubble' + (isError ? ' error' : '') + (pending ? ' pending' : '');
   // une bulle encore vide est la réponse en cours : on montre des points
   b.textContent = text || (role !== 'user' ? '…' : '');
   if(String(text || '').indexOf('```') >= 0) richCode(b, text);
@@ -2073,6 +2202,12 @@ function messageNode(role, text, isError, idx, actList, img, at){
     ut.className = 'msg-time';
     ut.textContent = fmtClock(at);
     row.appendChild(ut);
+  }
+  if(role === 'user' && pending){
+    var pt = document.createElement('span');
+    pt.className = 'pending-tag';
+    pt.textContent = 'en attente';
+    row.appendChild(pt);
   }
   if(role !== 'user' && typeof idx === 'number'){
     var acts = document.createElement('div');
@@ -2208,17 +2343,78 @@ if(jumpBtn) jumpBtn.addEventListener('click', function(){ scrollToBottom(); setT
 function normalize(s){
   return String(s).toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
-    .replace(/[^a-z0-9 ]/g,' ')
+    /* garde les lettres de toutes les langues (arabe, cyrillique, etc.) */
+    .replace(/[^\p{L}\p{N} ]/gu,' ')
     .replace(/\s+/g,' ').trim();
+}
+/* Filtre anti-doublons de la mémoire.
+   « aime faire de la musique » et « aime la musique » donnent la même clé
+   « musique » : c'est la même information, on la garde une seule fois. */
+var MEM_STOP = (function(){
+  var w = 'a au aux avec ce cet cette ces dans de des du elle en et eux il je la le les leur leurs lui ma mais me mes moi mon ne nos notre nous on ou par pas pour qu que qui sa se ses son sur ta te tes toi ton tu un une vos votre vous y etre avoir est sont ete fait faire aime aimes adore deteste prefere veut veux souhaite aussi tres vraiment plus moins bien tout tous toute toutes';
+  var o = {};
+  w.split(' ').forEach(function(k){ o[k] = 1; });
+  return o;
+})();
+function memKey(s){
+  var parts = normalize(s).split(' '), out = [];
+  parts.forEach(function(t){
+    if(!t || MEM_STOP[t]) return;
+    if(t.length > 4 && /s$/.test(t) && !/ss$/.test(t)) t = t.slice(0, -1);
+    if(out.indexOf(t) === -1) out.push(t);
+  });
+  return out;
+}
+function memSimilar(a, b){
+  var A = memKey(a), B = memKey(b);
+  if(!A.length || !B.length) return false;
+  if(A.join(' ') === B.join(' ')) return true;
+  var setA = {}, setB = {}, inter = 0;
+  A.forEach(function(t){ setA[t] = 1; });
+  B.forEach(function(t){ if(setA[t]){ if(!setB[t]) inter++; } setB[t] = 1; });
+  if(!inter) return false;
+  var union = Object.keys(setA).length + Object.keys(setB).length - inter;
+  if(inter / union >= 0.8) return true;
+  var small = A.length <= B.length ? setA : setB;
+  var big = A.length <= B.length ? setB : setA;
+  var keys = Object.keys(small);
+  if(keys.length < 2) return false;
+  for(var i=0;i<keys.length;i++){ if(!big[keys[i]]) return false; }
+  return true;
+}
+function dedupeMemory(){
+  var kept = [], merged = 0;
+  memory.slice().reverse().forEach(function(item){
+    var dup = null;
+    for(var i=0;i<kept.length;i++){ if(memSimilar(kept[i].text, item.text)){ dup = kept[i]; break; } }
+    if(dup){
+      if(String(item.text).length > String(dup.text).length) dup.text = item.text;
+      merged++;
+    }else{ kept.push(item); }
+  });
+  if(merged){
+    memory = kept.reverse();
+    lsSet(K.mem, memory);
+    try{ NLOG.info('memoire', merged + ' doublon(s) fusionné(s)'); }catch(e){}
+  }
+  return merged;
 }
 function remember(text){
   text = String(text || '').trim().replace(/\s+/g,' ');
   if(!text) return false;
-  var n = normalize(text);
-  if(!n) return false;
-  var exists = memory.some(function(m){ return normalize(m.text) === n; });
-  if(exists) return false;
-  memory.unshift({ id: uid(), text: text, at: Date.now() });
+  if(!memKey(text).length) return false;
+  for(var i=0;i<memory.length;i++){
+    if(memSimilar(memory[i].text, text)){
+      /* une version plus complète remplace la courte, sans changer sa date */
+      if(text.length > String(memory[i].text).length + 3){
+        memory[i].text = text.slice(0, 240);
+        lsSet(K.mem, memory);
+      }
+      return false;
+    }
+  }
+  memory.unshift({ id: uid(), text: text.slice(0, 240), at: Date.now() });
+  if(memory.length > 300) memory.length = 300;
   lsSet(K.mem, memory);
   return true;
 }
@@ -2237,9 +2433,12 @@ var SUMMARY_SYSTEM =
   "Ignore les salutations et les répétitions. Écris en français, en 120 mots maximum, sous forme de notes courtes. " +
   "Réponds uniquement par le résumé, sans titre ni commentaire.";
 
+var sumBusy = {};
 async function summarizeChat(chat, svc, key, model){
   try{
     if(!chat || !svc || !key || !model) return;
+    if(sumBusy[chat.id]) return;
+    sumBusy[chat.id] = true;
     var keep = 16;
     var cut = Math.max(0, chat.messages.length - keep);
     var from = chat.sumUpto || 0;
@@ -2257,6 +2456,7 @@ async function summarizeChat(chat, svc, key, model){
     chat.sumUpto = cut;
     saveChats();
   }catch(e){ /* silencieux : la conversation reste utilisable sans résumé */ }
+  finally{ if(chat) delete sumBusy[chat.id]; }
 }
 
 async function learnFromTurn(chatId, svc, key, model, userText, reply){
@@ -2322,7 +2522,10 @@ var APP_INFO = [
   "- Historique : le bouton ⋯ permet aussi d'épingler une conversation (📌, en haut de la liste) et de la télécharger en fichier texte.",
   "- Le brouillon tapé dans le champ est gardé par conversation : il revient après un redémarrage de l'appli.",
   "- Une flèche vers le bas apparaît quand on remonte la conversation, pour revenir au dernier message. Une barre orange signale l'absence de connexion.",
-  "- Sauvegarde : les Paramètres exportent conversations, mémoire et réglages dans un fichier JSON, puis permettent de le réimporter. La clé API n'est jamais exportée.",
+  "- Sauvegarde : les Paramètres exportent conversations, mémoire et réglages dans un fichier JSON, puis permettent de le réimporter. La clé API n'est jamais exportée. Un export Markdown existe pour une discussion (menu ⋯ → Markdown) et pour toutes les discussions (Paramètres → Discussions en Markdown).",
+  "- Mémoire : un filtre anti-doublons fusionne les informations proches (« aime la musique » et « aime faire de la musique »). Le bouton Exporter (.md) de l'onglet Mémoire télécharge toutes les informations retenues en Markdown.",
+  "- Quota IA : après chaque appel, l'appli lit les en-têtes de quota du fournisseur et affiche les requêtes restantes, les appels de la dernière minute et la remise à zéro, dans un badge en haut à droite et dans Paramètres → Quota IA. Si le fournisseur ne donne pas de limite, seul le nombre d'appels par minute est affiché.",
+  "- Hors ligne : les 30 derniers messages de 8 conversations restent en cache local et lisibles sans réseau. Un message écrit hors ligne est mis en attente et part tout seul au retour de la connexion.",
   "- Quand une réponse échoue, la bulle d'erreur propose « Réessayer » et renvoie le même message.",
   "- Interface mobile : la barre de saisie reste au-dessus du clavier tactile, Entrée envoie, Maj+Entrée fait un saut de ligne, l'historique est conservé, Nova a un avatar rond violet.",
   "- Limites réelles : certains fournisseurs refusent les appels directs depuis un navigateur (CORS) et l'appli affiche alors l'erreur exacte du service ; quand un modèle est surchargé (429), l'appli relance la requête automatiquement jusqu'à ce qu'elle passe.",
@@ -2353,6 +2556,22 @@ async function sendMessage(){
     openPanel();
     toast('Choisissez un service et un modèle dans les paramètres.');
     return { ok:false, error:'service, modèle ou clé manquant' };
+  }
+  if(netBar && navigator.onLine !== false && !outbox.length) netBar.classList.remove('show');
+  /* Hors ligne : le message est gardé sur le téléphone et part tout seul
+     quand la connexion revient. Rien n'est perdu. */
+  if(navigator.onLine === false && !live.on){
+    outboxAdd(currentId, text, pendingImage || null, 0);
+    input.value = '';
+    pendingImage = null;
+    showPhotoChip();
+    resizeInput();
+    updateSendState();
+    saveDraft();
+    renderHistory();
+    toast('Hors ligne : message en attente (' + outbox.length + '). Il partira au retour de la connexion.');
+    try{ NLOG.info('reseau', 'message mis en attente hors ligne'); }catch(e){}
+    return { ok:false, queued:true, error:'hors ligne' };
   }
     var chat = currentChat();
   if(!chat){
@@ -2456,10 +2675,35 @@ async function sendMessage(){
     summarizeChat(chat, svc, key, cfg.model);
     return { ok:true, reply:reply };
   }catch(e){
+    /* le flux a pu s'arrêter en route : on jette le texte partiel et on ne
+       lit pas une demi-réponse. La tentative suivante lira la réponse entière. */
+    voiceBuf = '';
+    voiceOut.mute = true;
     // la bulle vide posée pour le flux ne doit pas rester si rien n'est arrivé
     if(msg && !String(msg.content || '').trim()){
       var at = chat.messages.indexOf(msg);
       if(at >= 0) chat.messages.splice(at, 1);
+    }
+    /* Pas de réseau : le message reste visible, marqué « en attente », et
+       part tout seul au retour de la connexion. */
+    if(isNetworkError(e)){
+      userMsg.pending = true;
+      if(outboxSending && outbox.length){
+        outbox[0].msgAt = userMsg.at;
+        outboxSave();
+      }else{
+        outboxAdd(chat.id, text, shot, userMsg.at);
+      }
+      chat.updatedAt = Date.now();
+      saveChats(); renderChat(); renderHistory();
+      try{ NLOG.warn('chat', 'réseau indisponible : message en attente'); }catch(eL){}
+      var nb = $('netBar');
+      if(nb){
+        nb.textContent = 'Réseau indisponible — ' + outbox.length + ' message(s) en attente.';
+        nb.classList.add('show');
+      }
+      toast('Hors ligne : message en attente (' + outbox.length + '). Il partira au retour de la connexion.');
+      return { ok:false, queued:true, error:'hors ligne' };
     }
     try{ NLOG.warn('chat', 'échec : ' + ((e && e.message) || 'requête échouée')); }catch(eL){}
     chat.messages.push({ role:'assistant', content:"Erreur : " + (e.message || 'requête échouée'), error:true, at: Date.now() });
@@ -2509,10 +2753,15 @@ function retryMessage(idx){
   if(!msgs.length){ chat.summary = ''; chat.sumUpto = 0; }
   saveChats();
   renderChat();
-  pendingImage = img;
-  showPhotoChip();
-  input.value = text;
-  resizeInput();
+      /* le message n'est plus en attente : on retire la copie de la file */
+    try{
+      outbox = outbox.filter(function(x){ return !(x.chatId === chat.id && x.text === text); });
+      outboxSave();
+    }catch(e){}
+    pendingImage = img;
+    showPhotoChip();
+    input.value = text;
+    resizeInput();
   updateSendState();
   sendMessage();
 }
@@ -2805,7 +3054,7 @@ function nativeSpeak(text, onEnd){
   nativeWaiting[id] = done;
   var v = bestPhoneVoice();
   var lang = (v && v.lang) ? v.lang : 'fr-FR';
-  var rate = Math.min(2.5, Math.max(0.5, Number(cfg.rate) || 1.3));
+  var rate = Math.min(2.5, Math.max(0.5, Number(cfg.rate) || 1.6));
   var pitch = Math.min(2, Math.max(0.5, Number(cfg.pitch) || 1));
   try{
     if(nat.stop) nat.stop();
@@ -3013,7 +3262,7 @@ function systemSpeak(text, onEnd){
     var v = bestPhoneVoice();
     u.lang = v && v.lang ? v.lang : 'fr-FR';
     if(v){ try{ u.voice = v; }catch(e){ } }
-    u.rate = Math.min(2, Math.max(0.5, Number(cfg.rate) || 1.3));
+    u.rate = Math.min(2, Math.max(0.5, Number(cfg.rate) || 1.6));
     u.pitch = Math.min(2, Math.max(0.5, Number(cfg.pitch) || 1));
     u.volume = 1;
     u.onstart = function(){
@@ -4431,7 +4680,8 @@ function updateDirty(){
 function openPanel(){
   draft = {
     service: cfg.service || '',
-    key: keyForService(cfg.service),
+    /* ancienne config : la clé est dans cfg.key, pas encore dans savedKeys */
+    key: keyForService(cfg.service) || cfg.key || '',
     model: cfg.model || '',
     models: (cfg.models && cfg.models[cfg.service]) ? cfg.models[cfg.service].slice() : []
   };
@@ -4450,6 +4700,7 @@ function openPanel(){
   refreshSttOptions();
   fillVoiceSelect();
   renderLog();
+  renderQuota();
   renderUpdNote();
   panelBody.scrollTop = 0;
 }
@@ -4496,7 +4747,7 @@ testBtn.addEventListener('click', async function(){
     catch(e){ listError = e.message || 'liste des modèles indisponible'; }
     // les modèles connus de l'application sont toujours testés, même si la liste est vide ou filtrée
     (svc.models || []).forEach(function(m){ if(models.indexOf(m) === -1) models.push(m); });
-    models = rankModels(models).slice(0, 40);
+    models = rankModels(models).slice(0, 24);   /* 24 modèles suffisent : moins de quota brûlé */
     if(!models.length) throw new Error(listError || 'Aucun modèle à tester.');
     testStatus.textContent = 'Test de ' + models.length + ' modèles…';
     var results = await poolProbe(svc, draft.key, models, function(done, total){
@@ -4843,7 +5094,7 @@ if($('logClear')) $('logClear').addEventListener('click', function(){ reqLog.len
 var errClear = $('errClear');
 if(errClear) errClear.addEventListener('click', function(){ appErrors.length = 0; renderAppErrors(); toast('Erreurs vidées.'); });
 /* ---------- journal : boutons ---------- */
-var logExportBtn = $('logExport'), logSyncBtn = $('logSync'), logClearBtn = $('logClear'), logSaveBtn = $('ghSave');
+var logExportBtn = $('logExport'), logSyncBtn = $('logSync'), logClearBtn = $('logClear'), logNovaClearBtn = $('logNovaClear'), logSaveBtn = $('ghSave');
 if($('ghTokenInput')) $('ghTokenInput').value = cfg.ghToken || '';
 if($('ghRepoInput')) $('ghRepoInput').value = cfg.ghRepo || '';
 if($('ghPathInput')) $('ghPathInput').value = cfg.ghPath || 'logs/nova.log';
@@ -4855,7 +5106,15 @@ if(logExportBtn) logExportBtn.addEventListener('click', function(){
   download('runtime.log', txt, 'text/plain');
   toast('Journal téléchargé.');
 });
-if(logSyncBtn) logSyncBtn.addEventListener('click', function(){ ghPushLogs(false); });
+function readGhFields(){
+  cfg.ghToken = (($('ghTokenInput') || {}).value || '').trim();
+  cfg.ghRepo = (($('ghRepoInput') || {}).value || '').trim();
+  cfg.ghPath = (($('ghPathInput') || {}).value || 'logs/nova.log').trim() || 'logs/nova.log';
+  cfg.ghBranch = (($('ghBranchInput') || {}).value || 'main').trim() || 'main';
+  cfg.ghAuto = !!(($('ghAutoInput') || {}).checked);
+  saveCfg();
+}
+if(logSyncBtn) logSyncBtn.addEventListener('click', function(){ readGhFields(); ghPushLogs(false); });
 /* Envoi du journal vers GitHub : un fichier texte dans un dépôt, avec le
    jeton de l'utilisateur. Un seul envoi à la fois. */
 var ghBusy = false, ghLast = 0;
@@ -4910,14 +5169,9 @@ async function ghPushLogs(silent){
     NLOG.warn('journal', 'envoi GitHub impossible : ' + m);
   }finally{ ghBusy = false; }
 }
-if(logClearBtn) logClearBtn.addEventListener('click', function(){ NLOG.clear(); toast('Journal vidé.'); });
+if(logNovaClearBtn) logNovaClearBtn.addEventListener('click', function(){ NLOG.clear(); toast('Journal vidé.'); });
 if(logSaveBtn) logSaveBtn.addEventListener('click', function(){
-  cfg.ghToken = (($('ghTokenInput') || {}).value || '').trim();
-  cfg.ghRepo = (($('ghRepoInput') || {}).value || '').trim();
-  cfg.ghPath = (($('ghPathInput') || {}).value || 'logs/nova.log').trim() || 'logs/nova.log';
-  cfg.ghBranch = (($('ghBranchInput') || {}).value || 'main').trim() || 'main';
-  cfg.ghAuto = !!(($('ghAutoInput') || {}).checked);
-  saveCfg();
+  readGhFields();
   NLOG.note(ghReady() ? 'GitHub enregistré.' : 'GitHub incomplet : le journal reste local.');
   toast(ghReady() ? 'Journal GitHub enregistré.' : 'Renseignez le jeton, le dépôt et le fichier.');
 });
@@ -4925,36 +5179,32 @@ if(logSaveBtn) logSaveBtn.addEventListener('click', function(){
    Certains boutons (micro, envoyer) répondent à pointerdown et bloquent le
    click : on note les deux, sans doublon. */
 var lastTouchLog = { name:'', at:0 };
+/* pointerdown et click arrivent pour le meme appui : on note une seule fois.
+   On ne journalise que les commandes, jamais le texte des messages. */
 function logTouch(ev){
   try{
     var t = ev && ev.target;
-    var el = t && t.closest ? t.closest('button,a,[data-tab],.switch,.seg-btn,.msg,.card h2') : null;
+    var el = t && t.closest ? t.closest('button,a,[data-tab],.switch,.seg-btn') : null;
     if(!el) return;
     var name = el.id || el.getAttribute('aria-label') ||
       (el.getAttribute('data-tab') ? 'onglet ' + el.getAttribute('data-tab') : '') ||
       (el.textContent || '').trim().slice(0, 40);
+    /* un titre de conversation ou un raccourci peut être personnel */
+    if(el.classList && el.classList.contains('hitem')) name = 'conversation';
+    if(el.classList && el.classList.contains('sc-chip')) name = 'raccourci';
     name = name || 'sans nom';
-    if(name === lastTouchLog.name && Date.now() - lastTouchLog.at < 500) return;
+    if(name === lastTouchLog.name && Date.now() - lastTouchLog.at < 600) return;
     lastTouchLog = { name:name, at:Date.now() };
     NLOG.info('touche', name);
   }catch(e){}
 }
 document.addEventListener('pointerdown', logTouch, true);
-document.addEventListener('click', function(ev){
-  try{
-    var t = ev && ev.target;
-    var el = t && t.closest ? t.closest('button,a,[data-tab],.switch,.seg-btn,.msg,.card h2') : null;
-    if(!el) return;
-    var name = el.id || el.getAttribute('aria-label') ||
-      (el.getAttribute('data-tab') ? 'onglet ' + el.getAttribute('data-tab') : '') ||
-      (el.textContent || '').trim().slice(0, 40);
-    NLOG.info('touche', name || 'sans nom');
-  }catch(e){}
-}, true);
+document.addEventListener('click', logTouch, true);
 document.addEventListener('change', function(ev){
   try{
     var t = ev && ev.target;
     if(!t || !t.id) return;
+    if(t.type === 'password') return;   /* jamais la valeur d'un jeton */
     var v = String(t.value == null ? (t.checked ? 'oui' : 'non') : t.value).slice(0, 40);
     NLOG.info('reglage', t.id + ' = ' + v);
   }catch(e){}
@@ -5035,7 +5285,7 @@ function fillVoiceSelect(){
       o.value = p[0]; o.textContent = p[1];
       rs.appendChild(o);
     });
-    rs.value = String(cfg.rate || 1.3);
+    rs.value = String(cfg.rate || 1.6);
   }
 }
 if($('voiceSelect')) $('voiceSelect').addEventListener('change', function(){
@@ -5128,9 +5378,27 @@ function importAll(file){
     try{
       var d = JSON.parse(String(fr.result));
       if(!d || !Array.isArray(d.chats)) throw new Error('fichier non reconnu');
-      chats = d.chats.filter(function(c){ return c && c.id && Array.isArray(c.messages); });
-      if(Array.isArray(d.memory)) memory = d.memory;
-      if(Array.isArray(d.aboutMe)) aboutMe = d.aboutMe;
+      /* on ne garde que des messages valides : un fichier abîmé ne doit pas
+         casser l'affichage ni le prochain envoi */
+      chats = d.chats.map(function(c){
+        var ms = (Array.isArray(c && c.messages) ? c.messages : []).filter(function(m){
+          return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string';
+        }).map(function(m){
+          return { role:m.role, content:String(m.content).slice(0, 200000), at:Number(m.at) || Date.now(),
+                   error:!!m.error, img:(typeof m.img === 'string' && m.img.indexOf('data:image/') === 0) ? m.img : null,
+                   acts:Array.isArray(m.acts) ? m.acts.slice(0, 6) : null };
+        });
+        return { id:String(c.id), title:String(c.title || 'Conversation').slice(0, 90), messages:ms,
+                 updatedAt:Number(c.updatedAt) || Date.now(), pin:!!c.pin,
+                 topics:Array.isArray(c.topics) ? c.topics.slice(0, 100) : [],
+                 summary:typeof c.summary === 'string' ? c.summary.slice(0, 2000) : '' };
+      }).filter(function(c){ return c.id && c.messages.length; });
+      if(!chats.length) throw new Error('aucune conversation valide');
+      if(Array.isArray(d.memory)) memory = d.memory.filter(function(m){ return m && typeof m.text === 'string' && m.text.trim(); });
+      if(Array.isArray(d.aboutMe)) aboutMe = d.aboutMe.filter(function(m){ return m && typeof m.text === 'string' && m.text.trim(); });
+      /* une ancienne file hors-ligne ne doit pas se vider dans les données importées */
+      outbox.length = 0;
+      outboxSave();
       if(typeof d.style === 'string') cfg.system = d.style;
       if(Array.isArray(d.shortcuts)) cfg.shortcuts = d.shortcuts;
       if(d.service && svcById(d.service)) cfg.service = d.service;
@@ -5138,7 +5406,8 @@ function importAll(file){
       saveCfg();
       lsSet(K.mem, memory);
       lsSet(K.me, aboutMe);
-      currentId = chats.length ? chats[0].id : null;
+      currentId = chats.slice().sort(function(a,b){ return (b.updatedAt||0) - (a.updatedAt||0); })[0].id;
+      dedupeMemory();
       saveChats();
       renderChat(); restoreDraft(); renderHistory(); renderShortcuts(); renderInfo(); renderMemory();
       var note = $('backupNote');
@@ -5167,6 +5436,9 @@ if($('wipeBtn')) $('wipeBtn').addEventListener('click', function(){
   chats = [];
   currentId = null;
   drafts = {};
+  outbox.length = 0;
+  outboxSave();
+  try{ localStorage.removeItem(K.cache); }catch(e){}
   lsSet('nova:drafts', drafts);
   saveChats();
   renderChat();
@@ -5177,18 +5449,314 @@ if($('wipeBtn')) $('wipeBtn').addEventListener('click', function(){
   toast('Historique effacé.');
 });
 
+/* ============================================================
+   1.11 — quota IA, cache hors-ligne, exports Markdown
+   ============================================================ */
+/* ---------- quota IA en temps réel ---------- */
+var quota = lsGet(K.quota, null) || {};
+if(typeof quota !== 'object' || Array.isArray(quota)) quota = {};
+if(!Array.isArray(quota.reqs)) quota.reqs = [];
+['limit','remaining','resetAt','requests','ok','errors','lastAt','lastStatus','tokens'].forEach(function(k){
+  if(typeof quota[k] !== 'number') quota[k] = (k === 'remaining' ? -1 : 0);
+});
+var quotaWarnedAt = 0;
+function qSave(){ lsSet(K.quota, quota); }
+function qResetDelay(v){
+  v = String(v == null ? '' : v).trim();
+  if(!v) return 0;
+  if(/^\d+(\.\d+)?$/.test(v)) return Math.round(parseFloat(v) * 1000);
+  var h = /(\d+(?:\.\d+)?)h/i.exec(v), m = /(\d+(?:\.\d+)?)m/i.exec(v), s = /(\d+(?:\.\d+)?)s/i.exec(v);
+  return Math.round((h ? parseFloat(h[1]) * 3600000 : 0) + (m ? parseFloat(m[1]) * 60000 : 0) + (s ? parseFloat(s[1]) * 1000 : 0));
+}
+function hostOf(url){ try{ return new URL(url).host; }catch(e){ return String(url || '').slice(0, 40); } }
+/* Une vraie panne réseau (et non un refus du fournisseur) : le message est
+   gardé pour plus tard au lieu d'afficher une erreur définitive. */
+function isNetworkError(e){
+  var m = String((e && e.message) || e || '');
+  return (e && e.name === 'TypeError') || /failed to fetch|networkerror|network request failed|load failed|err_internet|err_network|offline|hors ligne|réseau/i.test(m);
+}
+/* Appelée après chaque requête fournisseur, avec les en-têtes réels. */
+function noteQuota(url, headers, status){
+  try{
+    if(typeof quota === 'undefined' || !quota) return;
+    var now = Date.now();
+    quota.reqs.push(now);
+    quota.reqs = quota.reqs.filter(function(t){ return now - t < 60000; }).slice(-200);
+    quota.lastAt = now;
+    quota.lastStatus = status || 0;
+    quota.requests = (quota.requests || 0) + 1;
+    if(status >= 200 && status < 400) quota.ok = (quota.ok || 0) + 1;
+    else if(status) quota.errors = (quota.errors || 0) + 1;
+    if(headers && typeof headers.get === 'function'){
+      var lim = headers.get('x-ratelimit-limit-requests');
+      var rem = headers.get('x-ratelimit-remaining-requests');
+      var rst = headers.get('x-ratelimit-reset-requests');
+      var tok = headers.get('x-ratelimit-remaining-tokens');
+      var ra = headers.get('retry-after');
+      if(lim != null && lim !== '') quota.limit = parseInt(lim, 10) || 0;
+      if(rem != null && rem !== ''){ var rn = parseInt(rem, 10); if(isFinite(rn)) quota.remaining = rn; }
+      if(rst) quota.resetAt = now + qResetDelay(rst);
+      if(tok != null && tok !== ''){ var tk = parseInt(tok, 10); if(isFinite(tk)) quota.tokens = tk; }
+      if(ra) quota.resetAt = now + qResetDelay(ra);
+    }
+    if(status === 429){
+      quota.remaining = 0;
+      if(!quota.resetAt || quota.resetAt < now) quota.resetAt = now + 60000;
+      if(now - quotaWarnedAt > 20000){
+        quotaWarnedAt = now;
+        try{ NLOG.warn('quota', 'refus 429 du fournisseur · ' + hostOf(url)); }catch(e){}
+      }
+    }
+    qSave();
+    renderQuota();
+  }catch(e){}
+}
+function quotaText(){
+  var now = Date.now();
+  var n = (quota.reqs || []).filter(function(t){ return now - t < 60000; }).length;
+  var s = quota.remaining >= 0
+    ? ('Requêtes restantes : ' + quota.remaining + (quota.limit ? ' / ' + quota.limit : ''))
+    : 'Le fournisseur ne donne pas de limite chiffrée';
+  s += ' · ' + n + ' appel' + (n > 1 ? 's' : '') + ' dans la dernière minute';
+  if(quota.limit > 0 && quota.remaining >= 0){
+    var pct = Math.max(0, Math.min(100, Math.round(quota.remaining / quota.limit * 100)));
+    if(pct <= 20) s += ' · attention, il reste ' + pct + ' %';
+  }
+  if(quota.resetAt > now){
+    var sec = Math.ceil((quota.resetAt - now) / 1000);
+    s += ' · remise à zéro dans ' + (sec > 60 ? Math.ceil(sec / 60) + ' min' : sec + ' s');
+  }
+  if(quota.lastStatus === 429 && quota.resetAt > now) s += ' · dernier appel refusé (429)';
+  else if(quota.lastStatus) s += ' · dernier code ' + quota.lastStatus;
+  return s;
+}
+function renderQuota(){
+  try{
+    var note = $('quotaNote');
+    if(note) note.textContent = cfg.service ? quotaText() : 'Choisissez un service : le quota apparaîtra après le premier appel.';
+    var bar = $('quotaBar'), fill = $('quotaFill');
+    if(bar && fill){
+      var show = quota.limit > 0 && quota.remaining >= 0;
+      bar.hidden = !show;
+      if(show){
+        var pct = Math.max(0, Math.min(100, Math.round(quota.remaining / quota.limit * 100)));
+        fill.style.width = pct + '%';
+        bar.classList.toggle('low', pct <= 20);
+      }
+    }
+    var vn = $('quotaVoiceNote');
+    if(vn){
+      if(cloudQuotaUntil > Date.now()){
+        var d = new Date(cloudQuotaUntil);
+        vn.textContent = 'Voix en ligne : en pause jusqu’à ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ' (quota atteint).';
+      }else if(cfg.ttsEngine === 'online'){
+        vn.textContent = 'Voix en ligne : disponible avec la clé API.';
+      }else{
+        vn.textContent = 'Voix du téléphone : aucun quota. La voix en ligne (option) a sa propre limite.';
+      }
+    }
+    var pill = $('quotaPill'), pt = $('quotaPillText');
+    if(pill && pt){
+      var active = !!cfg.service && (quota.lastAt > 0 || (quota.reqs || []).length > 0);
+      pill.hidden = !active;
+      if(active){
+        var n2 = (quota.reqs || []).filter(function(t){ return Date.now() - t < 60000; }).length;
+        pt.textContent = quota.remaining >= 0
+          ? ('Quota ' + quota.remaining + (quota.limit ? '/' + quota.limit : ''))
+          : ('Quota ' + n2 + '/min');
+        pill.title = quotaText();
+        var bad = quota.lastStatus === 429 && quota.resetAt > Date.now();
+        var warn = !bad && quota.limit > 0 && quota.remaining >= 0 && quota.remaining / quota.limit <= 0.2;
+        pill.classList.toggle('bad', !!bad);
+        pill.classList.toggle('warn', !!warn);
+      }
+    }
+  }catch(e){}
+}
+if($('quotaPill')) $('quotaPill').addEventListener('click', function(){
+  openPanel();
+  var card = $('quotaCard');
+  if(card) setTimeout(function(){ try{ card.scrollIntoView({ block:'start', behavior:'smooth' }); }catch(e){} }, 320);
+});
+setInterval(renderQuota, 5000);
+
+/* ---------- cache hors-ligne et file d'attente ---------- */
+var outbox = lsGet(K.outbox, []) || [];
+if(!Array.isArray(outbox)) outbox = [];
+outbox = outbox.filter(function(x){ return x && typeof x.text === 'string' && (x.text.trim() || x.img); });
+function outboxSave(){ lsSet(K.outbox, outbox); }
+var outboxSending = false;
+function outboxAdd(chatId, text, img, msgAt){
+  text = String(text || '');
+  if(!text.trim() && !img) return;
+  outbox.push({ id:uid(), chatId:chatId || null, text:text, img:img || null,
+                at:Date.now(), msgAt:msgAt || 0, tries:0 });
+  outboxSave();
+  try{ NLOG.info('reseau', 'message hors ligne gardé (' + outbox.length + ')'); }catch(e){}
+}
+var flushingOutbox = false;
+async function flushOutbox(){
+  if(flushingOutbox || !outbox.length || navigator.onLine === false) return;
+  flushingOutbox = true;
+  try{
+    var item = outbox[0];
+    /* la conversation a pu être supprimée : on en crée une neuve */
+    if(item.chatId) currentId = chatById(item.chatId) ? item.chatId : null;
+    /* on retire la bulle « en attente » : sendMessage va la recréer proprement */
+    if(item.msgAt && item.chatId){
+      var pc = chatById(item.chatId);
+      if(pc){
+        for(var pi=pc.messages.length-1; pi>=0; pi--){
+          if(pc.messages[pi].role === 'user' && pc.messages[pi].at === item.msgAt){ pc.messages.splice(pi,1); break; }
+        }
+        saveChats(); renderChat();
+      }
+    }
+    pendingImage = item.img || null;
+    showPhotoChip();
+    input.value = item.text || '';
+    resizeInput(); updateSendState();
+    outboxSending = true;
+    var r = await sendMessage();
+    outboxSending = false;
+    if(r && r.ok){
+      outbox.shift(); outboxSave();
+      try{ NLOG.info('reseau', 'message en attente envoyé'); }catch(e){}
+      toast('Message en attente envoyé.');
+    }else if(r && r.queued){
+      /* toujours hors ligne : on garde pour plus tard */
+    }else{
+      item.tries = (item.tries || 0) + 1;
+      outboxSave();
+      try{ NLOG.warn('reseau', 'message en attente non envoyé : ' + ((r && r.error) || 'erreur')); }catch(e){}
+      if(item.tries >= 3){
+        /* on retire la bulle « en attente » avant de rendre la main */
+        if(item.msgAt && item.chatId){
+          var dc = chatById(item.chatId);
+          if(dc){
+            for(var di=dc.messages.length-1; di>=0; di--){
+              if(dc.messages[di].role === 'user' && dc.messages[di].at === item.msgAt){ dc.messages.splice(di,1); break; }
+            }
+            saveChats(); renderChat();
+          }
+        }
+        outbox.shift(); outboxSave();
+        drafts[draftKey()] = item.text || '';
+        lsSet('nova:drafts', drafts);
+        input.value = item.text || '';
+        resizeInput(); updateSendState();
+        toast('Message gardé dans le brouillon : ' + ((r && r.error) || 'envoi impossible'));
+      }
+    }
+  }catch(e){
+    try{ NLOG.warn('reseau', 'envoi en attente : ' + ((e && e.message) || 'erreur')); }catch(e0){}
+  }finally{
+    outboxSending = false;
+    flushingOutbox = false;
+    try{ netState(); }catch(e){}
+    if(outbox.length) setTimeout(flushOutbox, 800);
+  }
+}
+
+/* ---------- exports Markdown ---------- */
+function mdDate(ts){
+  try{
+    var d = new Date(ts);
+    if(isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('fr-FR') + ' à ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }catch(e){ return ''; }
+}
+function safeFileName(s){
+  return String(s || '').replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
+}
+function chatMarkdown(c){
+  var out = ['# ' + String(c.title || 'Discussion').replace(/\n+/g,' ').slice(0,120), '',
+             '_Exporté le ' + mdDate(Date.now()) + ' · Nova v' + VERSION + '_', ''];
+  (c.messages || []).forEach(function(m){
+    var content = String(m.content || '').trim();
+    if(!content && !m.img) return;
+    out.push('## ' + (m.role === 'user' ? 'Moi' : 'Nova') + (m.at ? ' — ' + mdDate(m.at) : ''));
+    out.push('');
+    if(m.img) out.push('*(photo jointe)*', '');
+    if(m.error) out.push('*(erreur)*', '');
+    out.push(content || '*(vide)*', '');
+  });
+  return out.join('\n');
+}
+function exportChatMd(c){
+  if(!c) return;
+  var name = 'nova-' + (safeFileName(c.title) || 'discussion') + '-' + new Date().toISOString().slice(0,10) + '.md';
+  if(download(name, chatMarkdown(c), 'text/markdown;charset=utf-8')){
+    toast('Discussion exportée en Markdown.');
+    try{ NLOG.info('export', 'discussion Markdown · ' + (c.messages || []).length + ' messages'); }catch(e){}
+  }else toast('Téléchargement impossible ici.');
+}
+function exportAllMd(){
+  var list = chats.filter(function(c){ return c.messages && c.messages.length; })
+                  .sort(function(a,b){ return (b.updatedAt||0) - (a.updatedAt||0); });
+  if(!list.length){ toast('Aucune discussion à exporter.'); return; }
+  var out = ['# Discussions Nova', '', '_Exporté le ' + mdDate(Date.now()) + ' · ' + list.length + ' discussion(s) · Nova v' + VERSION + '_', ''];
+  list.forEach(function(c){ out.push('---', ''); out.push(chatMarkdown(c)); });
+  var name = 'nova-discussions-' + new Date().toISOString().slice(0,10) + '.md';
+  if(download(name, out.join('\n'), 'text/markdown;charset=utf-8')){
+    toast(list.length + ' discussion(s) exportée(s) en Markdown.');
+    try{ NLOG.info('export', list.length + ' discussions Markdown'); }catch(e){}
+  }else toast('Téléchargement impossible ici.');
+}
+function memoryMarkdown(){
+  var infos = aboutMe.slice().sort(function(a,b){ return (b.at||0) - (a.at||0); });
+  var mem = memory.slice().sort(function(a,b){ return (b.at||0) - (a.at||0); });
+  var out = ['# Mémoire de Nova', '', '_Exporté le ' + mdDate(Date.now()) + ' · Nova v' + VERSION + '_', ''];
+  out.push('## Infos que j’ai données', '');
+  if(!infos.length) out.push('_Aucune info._');
+  infos.forEach(function(i){
+    out.push('- ' + String(i.text || '').replace(/\n+/g,' ') + (i.at ? ' _(' + mdDate(i.at) + ')_' : ''));
+  });
+  out.push('', '## Mémoire automatique', '');
+  if(!mem.length) out.push('_Aucune information retenue._');
+  mem.forEach(function(i){
+    out.push('- ' + String(i.text || '').replace(/\n+/g,' ') + (i.at ? ' _(' + mdDate(i.at) + ')_' : ''));
+  });
+  out.push('', '## Façon de répondre', '', (cfg.system && cfg.system.trim()) ? cfg.system.trim() : '_Aucune consigne._');
+  out.push('', '_Total : ' + infos.length + ' info(s) + ' + mem.length + ' mémoire(s). Les doublons sont fusionnés._');
+  return out.join('\n');
+}
+function exportMemoryMd(){
+  var name = 'nova-memoire-' + new Date().toISOString().slice(0,10) + '.md';
+  if(download(name, memoryMarkdown(), 'text/markdown;charset=utf-8')){
+    toast('Mémoire exportée en Markdown.');
+    try{ NLOG.info('export', 'mémoire Markdown · ' + memory.length + ' entrées'); }catch(e){}
+    var n = $('memNote');
+    if(n) n.textContent = memory.length + ' mémoire(s) + ' + aboutMe.length + ' info(s) exportées.';
+  }else toast('Téléchargement impossible ici.');
+}
+if($('exportMdBtn')) $('exportMdBtn').addEventListener('click', exportAllMd);
+if($('memExport')) $('memExport').addEventListener('click', exportMemoryMd);
+
 /* ---------- réseau ---------- */
 var netBar = $('netBar');
+var netWasOnline = null;
 function netState(){
   if(!netBar) return;
-  if(navigator.onLine === false){
-    netBar.textContent = 'Hors ligne — Nova a besoin d’Internet pour répondre.';
+  var online = navigator.onLine !== false;
+  if(!online){
+    var pending = outbox.length ? (outbox.length + ' message(s) en attente · ') : '';
+    var cached = 0;
+    try{
+      var cc = lsGet(K.cache, null);
+      if(cc && Array.isArray(cc.chats)) cc.chats.forEach(function(c){ cached += (c.messages || []).length; });
+    }catch(e){}
+    netBar.textContent = 'Hors ligne — ' + pending + (cached ? (cached + ' derniers messages restent lisibles.') : 'Nova a besoin d’Internet pour répondre.');
     netBar.classList.add('show');
   }else{
     netBar.classList.remove('show');
   }
+  if(netWasOnline !== null && netWasOnline !== online){
+    try{ NLOG.info('reseau', online ? 'connexion revenue' : 'connexion perdue'); }catch(e){}
+  }
+  netWasOnline = online;
 }
-window.addEventListener('online', function(){ netState(); toast('Connexion revenue.'); });
+window.addEventListener('online', function(){ netState(); toast('Connexion revenue.'); flushOutbox(); });
 window.addEventListener('offline', netState);
 netState();
 
@@ -5226,9 +5794,19 @@ safeRun('journal', renderLog);
 safeRun('photo', showPhotoChip);
 safeRun('voix', fillVoiceSelect);
 safeRun('erreurs', renderAppErrors);
+safeRun('memoire', dedupeMemory);
+safeRun('quota', renderQuota);
 safeRun('mise a jour', checkForUpdate);
 safeRun('surveillance', startUpdateWatch);
 safeRun('texte partage', takeSharedText);
+if(cacheRestored){
+  setTimeout(function(){
+    try{ toast('Messages récents restaurés depuis le cache hors-ligne.'); NLOG.info('cache', 'messages restaurés hors ligne'); }catch(e){}
+  }, 900);
+}
+if(outbox.length && navigator.onLine !== false){
+  setTimeout(function(){ try{ flushOutbox(); }catch(e){} }, 1500);
+}
 })();
 </script>
 </body>
